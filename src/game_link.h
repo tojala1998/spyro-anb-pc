@@ -1,4 +1,5 @@
-/* What the port asks of the running game: saving, and skipping cutscenes.
+/* What the port asks of the running game: saving, skipping cutscenes, and more
+ * places to save at and to come back to.
  * The addresses are the US Xbox version's; the names in the comments are the
  * ones the GameCube decompilation (OpenTLoS/ANB) gives the same code. */
 #ifndef SPYRO_GAME_LINK_H
@@ -27,6 +28,20 @@ int  game_save_poll(void);
 #define GAME_MOVIE_UPDATE    0x00268C40u    /* UIVideoScreen::Update */
 void game_cutscene_update(void);
 void game_movie_update(void);
+
+/* And for three more: a line of a level's script telling objects to do
+ * something, which is how the port learns that a fight is won or a puzzle
+ * solved, Spyro's update, and his return to a checkpoint after dying. */
+#define GAME_SEND            0x0021D380u    /* CmdSend */
+#define GAME_SPYRO_UPDATE    0x0014DBE0u    /* Spyro::Update */
+#define GAME_RESPAWN         0x00163720u    /* SpyroDeathState::SpawnUpdate */
+void game_send(void);
+void game_spyro_update(void);
+void game_respawn(void);
+
+/* The camera following the right stick. */
+#define GAME_CAMERA_ADJUST   0x00036A60u    /* GameCamera2::PlayerAdjustUpdate */
+void game_camera_adjust(void);
 
 #ifdef __cplusplus
 }

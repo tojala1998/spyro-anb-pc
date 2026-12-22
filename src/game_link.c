@@ -1,6 +1,8 @@
 /* See game_link.h. */
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "recomp/gen/recomp_types.h"
 #include "game_link.h"
@@ -161,4 +163,204 @@ void game_movie_update(void)
         PUSH32(g_esp, 0x00268FFFu);     /* the return address the game's own call leaves */
         sub_00266970();
     }
+}
+
+/* ---- the camera ----------------------------------------------------------- */
+#define PAD_RIGHT_Y     0x10
+
+void sub_00036A60(void);
+
+/* The right stick moving the camera. The game can turn its left and right
+ * around; this turns its up and down around, for the camera alone. */
+void game_camera_adjust(void)
+{
+    const uint32_t in = word(PLAYER_INPUT), pad = PADS + (in && MEM32(in) < 4 ? MEM32(in) : 0) * 0x78;
+    const int16_t y = (int16_t)MEM16(pad + PAD_RIGHT_Y);
+
+    if (g_settings.invert_camera_y)
+        MEM16(pad + PAD_RIGHT_Y) = (uint16_t)(y == -32768 ? 32767 : -y);
+    sub_00036A60();
+    MEM16(pad + PAD_RIGHT_Y) = (uint16_t)y;
+}
+
+/* ---- more autosaves, and more places to come back to ----------------------
+ * The levels are run by lines of script, each a few commands in a row, and
+ * "send <message> <object>..." is how one makes something happen. Every section
+ * of a level has a place to start from after loading, but only some of them
+ * save; and dying goes back to the last checkpoint touched, which can be a long
+ * way. The moments below are when a level itself says that something is done. */
+#define SAVED_SECTION   0x003B6130u     /* the section a load starts from, as "swamp_01" */
+#define CHECKPOINT      0x003B68C8u     /* CheckPoint::pCurrentCheckPoint */
+#define CAMERAS         0x003B3454u     /* who has the camera; asked whether a scene is running */
+
+#define CP_SPAWN_POS    0xECu           /* where it puts Spyro: x, y, z, w */
+#define PROP_MATRIX     0x0Cu           /* of any object: three axes, then its position at 0x30 */
+
+#define AT(va)          ((void *)XBOX_PTR(va))
+
+typedef struct {
+    const char *level;                  /* the section names start with this */
+    const char *message;
+    int id;                             /* the first object it is sent to */
+    int save;                           /* the section to save, or 0: come back here after dying */
+    const char *first;                  /* a line of script to run before saving */
+} Moment;
+
+static const Moment s_moments[] = {
+    { "swamp_", "CutsceneBegin",      469, 2, "task 26 1" },  /* the end of the tutorial path; the
+                                                   flag is that the opening scene was seen */
+    { "swamp_", "FunctionOn",        1344, 4 },     /* past the ambush */
+    { "swamp_", "FunctionOn",         426, 6 },     /* into the gem hall */
+    { "ice_",   "FunctionOn",        1687, 2 },     /* the first courtyards are clear */
+    { "ice_",   "FunctionOn",         605, 6 },     /* the last arena */
+
+    { "swamp_", "CutsceneBegin",      472, 0 },     /* the first big fight won */
+    { "swamp_", "TeleportHeroToHere", 586, 0 },     /* the ambush won */
+    { "swamp_", "FunctionOn",        1036, 0 },     /* the growth fight won */
+    { "swamp_", "Enable",             313, 0 },     /* the two switches of the exit door */
+    { "swamp_", "TeleportHeroToHere", 581, 0 },     /* the pillar puzzle solved */
+    { "swamp_", "TeleportHeroToHere", 579, 0 },     /* the cave fight won */
+    { "swamp_", "Enable",            4331, 0 },     /* the second ambush won */
+    { "ice_",   "FunctionOff",       3967, 0 },     /* the bridge and its catapult */
+    { "ice_",   "Open",              4136, 0 },     /* the fort's commander */
+    { "ice_",   "Close",             3498, 0 },     /* the captains' yard */
+    { "ice_",   "Shatter",           3934, 0 },     /* the second siege tower */
+};
+
+void sub_0021D380(void);                /* CmdSend */
+void sub_00220710(void);                /* runs a line of script */
+void sub_0014DBE0(void);                /* Spyro::Update */
+void sub_00163720(void);                /* SpyroDeathState::SpawnUpdate */
+void sub_00152130(void);                /* whether a scene has the camera */
+
+#define SPYRO_STATES    0x5Cu           /* his state machine's states... */
+#define SPYRO_STATE     0x60u           /* ...and the number of the one he is in */
+#define ON_GROUND       1u              /* what a state says of itself; 2 in the air, 0 hurt or dying */
+#define STILL_FRAMES    30
+
+static struct { uint32_t cp; int due, still; float y; } s_mark;     /* asked for, not yet set */
+static struct { uint32_t cp; float pos[4], axes[12]; } s_back;      /* the last one set */
+
+static void run_script(const char *line)
+{
+    const uint32_t esp = g_esp, eax = g_eax, text = (g_esp - 64) & ~3u;
+    const int fp = g_fp_top;
+
+    snprintf((char *)XBOX_PTR(text), 64, "%s", line);
+    g_esp = text;
+    PUSH32(g_esp, text);
+    PUSH32(g_esp, 0x0021D47Du);         /* a return address inside CmdSend */
+    sub_00220710();
+    g_esp = esp;
+    g_fp_top = fp;
+    g_eax = eax;
+}
+
+/* Saves a section with the command the levels themselves use, unless the player
+ * is already further on: some of these places can be walked into again. */
+static void autosave(const Moment *m)
+{
+    char line[32];
+
+    if (m->save <= atoi((const char *)XBOX_PTR(SAVED_SECTION) + strlen(m->level)))
+        return;
+    if (m->first)
+        run_script(m->first);
+    snprintf(line, sizeof line, "autosave %s%02d", m->level, m->save);
+    fprintf(stderr, "[game] %s\n", line);
+    run_script(line);
+}
+
+void game_send(void)
+{
+    const uint32_t argc = MEM32(g_esp + 4), argv = MEM32(g_esp + 8);
+    char message[24] = "";
+    int id = 0;
+    size_t i;
+
+    if (argc > 2) {
+        snprintf(message, sizeof message, "%s", (const char *)XBOX_PTR(MEM32(argv + 4)));
+        id = atoi((const char *)XBOX_PTR(MEM32(argv + 8)));
+    }
+    sub_0021D380();
+    for (i = 0; i < sizeof s_moments / sizeof *s_moments; i++) {
+        const Moment *m = &s_moments[i];
+        if (id != m->id || _stricmp(message, m->message)
+            || _strnicmp((const char *)XBOX_PTR(SAVED_SECTION), m->level, strlen(m->level)))
+            continue;
+        if (!g_settings.extra_checkpoints)
+            break;
+        if (m->save)
+            autosave(m);
+        else {
+            s_mark.cp = word(CHECKPOINT);
+            s_mark.due = s_mark.cp != 0;
+            s_mark.still = 0;
+        }
+        break;
+    }
+}
+
+static int on_ground(uint32_t self)
+{
+    const uint32_t states = word(self + SPYRO_STATES), now = word(self + SPYRO_STATE);
+
+    return states && now < 15 && word(word(states + now * 4) + 0xC) == ON_GROUND;
+}
+
+/* Every frame of Spyro's. A moment often comes with Spyro in the air, a scene
+ * to watch or a jump to another place, so the spot is taken once he has stood
+ * at one height for half a second with the player in control. */
+void game_spyro_update(void)
+{
+    const uint32_t self = g_ecx;
+    uint32_t m, eax;
+    int busy;
+
+    sub_0014DBE0();
+    if (!s_mark.due)
+        return;
+    if (word(CHECKPOINT) != s_mark.cp) {        /* touched another: that one is newer */
+        s_mark.due = 0;
+        return;
+    }
+    eax = g_eax;
+    g_ecx = word(CAMERAS);
+    PUSH32(g_esp, 0x0014DD00u);
+    sub_00152130();
+    busy = (g_eax & 0xFF) != 0;
+    g_eax = eax;
+    m = word(self + PROP_MATRIX);
+    if (busy || !m || word(word(GAME_STATE)) != IN_GAME || !on_ground(self) || MEMF(m + 0x34) - s_mark.y > 1.0f
+        || MEMF(m + 0x34) - s_mark.y < -1.0f) {
+        s_mark.still = 0;
+        s_mark.y = m ? MEMF(m + 0x34) : 0;
+        return;
+    }
+    if (++s_mark.still < STILL_FRAMES)
+        return;
+    s_mark.due = 0;
+    s_back.cp = s_mark.cp;
+    memcpy(s_back.axes, AT(m), sizeof s_back.axes);
+    memcpy(s_back.pos, AT(m + 0x30), sizeof s_back.pos);
+    memcpy(AT(s_back.cp + CP_SPAWN_POS), s_back.pos, sizeof s_back.pos);
+    fprintf(stderr, "[game] dying now comes back to %.0f %.0f %.0f\n", s_back.pos[0], s_back.pos[1], s_back.pos[2]);
+}
+
+/* Coming back at the checkpoint, facing the way the checkpoint does. For a spot
+ * of ours that is the way Spyro faced there. */
+void game_respawn(void)
+{
+    const uint32_t self = g_ecx, cp = word(CHECKPOINT), m = cp ? word(cp + PROP_MATRIX) : 0;
+    float axes[12];
+    const int ours = m && cp == s_back.cp && !memcmp(AT(cp + CP_SPAWN_POS), s_back.pos, sizeof s_back.pos);
+
+    if (ours) {
+        memcpy(axes, AT(m), sizeof axes);
+        memcpy(AT(m), s_back.axes, sizeof axes);
+    }
+    g_ecx = self;
+    sub_00163720();
+    if (ours)
+        memcpy(AT(m), axes, sizeof axes);
 }

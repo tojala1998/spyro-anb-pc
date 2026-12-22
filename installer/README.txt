@@ -102,6 +102,9 @@ by hand:
   VSync                       no tearing, slightly more input lag
   Performance overlay         from an fps counter to a full view with a graph
   Skip cutscenes with Start   on (1) or off (0)
+  Extra checkpoints           more autosaves, and closer places to come back
+                              to after dying, in the swamp and ice levels
+  Invert camera up and down   for the right stick
   Skip intro movies           straight to the title screen
   Language                    English, French, Spanish, German, Italian or
                               Dutch; Auto follows Windows

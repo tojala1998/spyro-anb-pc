@@ -38,7 +38,7 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
 - **F1**, or **L3 + R3** on a controller, opens the settings over the game:
   display mode (windowed, borderless or exclusive), monitor, render resolution
   (up to 5120x2880), VSync, button prompts,
-  the performance overlay, skipping cutscenes, keyboard and mouse, and what every
+  the performance overlay, skipping cutscenes, extra checkpoints, inverting the camera, keyboard and mouse, and what every
   PlayStation button does. Those apply at once. Widescreen, language, skipping the logo movies, console region and the
   log need a restart, and say so. The launcher has most of them too.
 - **Save & Quit** in that menu saves with the game's own autosave and closes the
@@ -46,6 +46,9 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
   it something else to do. Loading starts you at the last place the game
   autosaved, as it always has.
 - **Start skips any cutscene**, from three seconds in.
+- **More checkpoints** in the swamp and ice levels: five more autosaves, and dying
+  brings you back to the last big fight you won or puzzle you solved.
+- The right stick's up and down can be inverted for the camera.
 - The performance overlay goes from an fps counter through frame times and a
   graph to a full view with processor, graphics card and memory use.
 - The game starts in borderless fullscreen, on the monitor it was on when you closed it.

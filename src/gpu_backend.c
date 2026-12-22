@@ -906,7 +906,12 @@ static void gpu_init(void)
     if (g_settings.display_mode != DISPLAY_WINDOWED)
         toggle_fullscreen(s_hwnd);
     s_exclusive = g_settings.display_mode == DISPLAY_EXCLUSIVE;
-    ShowWindow(s_hwnd, SW_SHOWNORMAL);
+    if (getenv("RECOMP_BACKGROUND")) {      /* for test runs: behind everything, never in front */
+        SetWindowLongPtrA(s_hwnd, GWL_EXSTYLE, GetWindowLongPtrA(s_hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+        ShowWindow(s_hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(s_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    } else
+        ShowWindow(s_hwnd, SW_SHOWNORMAL);
     e = getenv("RECOMP_GPU_SCALE");
     if (e && atoi(e) > 0)
         s_sx = s_sy = (float)atoi(e);

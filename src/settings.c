@@ -24,6 +24,7 @@ SpyroSettings g_settings = {
     .keyboard_mouse = 1,
     .overlay_corner = CORNER_TOP_LEFT,
     .skip_cutscenes = 1,
+    .extra_checkpoints = 1,
     .skip_intros    = 1,
     .language       = LANGUAGE_AUTO,
 };
@@ -136,10 +137,17 @@ static const char DEFAULT_FILE[] =
     "; Choose PlayStation for a PS2 controller on an adapter, which can't be told apart.\r\n"
     "ButtonPrompts = Auto\r\n"
     "\r\n"
+    "; 1 = the right stick's up and down move the camera the other way around. Left\r\n"
+    "; and right are in the game's own options.\r\n"
+    "InvertCameraY = 0\r\n"
+    "\r\n"
     "[Game]\r\n"
     "; 1 = Start (Options, or Esc on the keyboard) skips any cutscene. 0 = only the\r\n"
     "; ones the game itself lets you skip, its own way.\r\n"
     "SkipCutscenes = 1\r\n"
+    "; 1 = more autosaves in the first levels, and more places to come back to after\r\n"
+    "; dying: where a fight was won or a puzzle solved. 0 = only the game's own.\r\n"
+    "ExtraCheckpoints = 1\r\n"
     "; 1 = start at the title screen, without the company logo movies.\r\n"
     "SkipIntros = 1\r\n"
     "; Text language: Auto, English, French, Spanish, German, Italian or Dutch.\r\n"
@@ -383,6 +391,10 @@ static void apply(const char *k, const char *v)
     }
     else if (!_stricmp(k, "SkipCutscenes"))
         g_settings.skip_cutscenes = n != 0;
+    else if (!_stricmp(k, "InvertCameraY"))
+        g_settings.invert_camera_y = n != 0;
+    else if (!_stricmp(k, "ExtraCheckpoints"))
+        g_settings.extra_checkpoints = n != 0;
     else if (!_stricmp(k, "SkipIntros"))
         g_settings.skip_intros = n != 0;
     else if (!_stricmp(k, "Console"))

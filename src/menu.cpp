@@ -201,6 +201,13 @@ void buttons_reset(int, int)
     }
 }
 
+/* The mouse moves the camera through the right stick, so turning the stick around
+ * would turn the mouse around too. Its own setting has to come out as chosen. */
+void invert_mouse()
+{
+    mkb_set_option("invert_y", (s_invert != 0) != (g_settings.invert_camera_y != 0) ? "1" : "0");
+}
+
 void save_now();
 void ask_open();
 
@@ -284,6 +291,11 @@ void add_items()
          "skip. It works from three seconds in. Off leaves it to the game.", LIVE,
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
+    flag(TAB_GAME, "Extra checkpoints",
+         "More autosaves in the swamp and ice levels, and dying brings you back to where you last won a big fight or solved a "
+         "puzzle. Off leaves only the game's own.", LIVE,
+         [](int) { return g_settings.extra_checkpoints; },
+         [](int, int v) { save_flag(&g_settings.extra_checkpoints, "ExtraCheckpoints", v); });
     s_items.push_back({ TAB_GAME, "Language", "The language of the game's text. Auto follows Windows.", RESTART, LANGUAGE_COUNT,
         [](int) { return g_settings.language; },
         [](int, int v) { g_settings.language = v; settings_set_str("Language", settings_language_name(v)); },
@@ -298,6 +310,11 @@ void add_items()
     flag(TAB_GAME, "Write log file", "Writes spyro.log beside the game, for bug reports. Costs a little speed.", RESTART,
          [](int) { return g_settings.log; }, [](int, int v) { save_flag(&g_settings.log, "Log", v); });
 
+    flag(TAB_CONTROLS, "Invert camera up and down",
+         "Turns around what up and down on the right stick do to the camera, but not the mouse. Left and right have their own setting in the "
+         "game's options.", LIVE,
+         [](int) { return g_settings.invert_camera_y; },
+         [](int, int v) { save_flag(&g_settings.invert_camera_y, "InvertCameraY", v); invert_mouse(); });
     flag(TAB_CONTROLS, "Keyboard and mouse",
          "Plays as player 1 with the keyboard and mouse. While this is on the game holds the mouse; F9 lets it go.", LIVE,
          [](int) { return g_settings.keyboard_mouse; },
@@ -317,7 +334,7 @@ void add_items()
          [](int, int v) {
              s_invert = v;
              settings_set_mkb("invert_y", v ? "1" : "0");
-             mkb_set_option("invert_y", v ? "1" : "0");
+             invert_mouse();
          });
 
     for (int pass = 0; pass < 2; pass++)            /* the Edge's extra buttons first */
@@ -1090,6 +1107,7 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
         s_start = seen = g_settings;
         s_speed = settings_get_mkb("sens", 1.0);
         s_invert = settings_get_mkb("invert_y", 0.0) != 0.0;
+        invert_mouse();
         for (; sony_button_name(s_nbuttons); s_nbuttons++)
             if (!strcmp(sony_button_name(s_nbuttons), "PS"))
                 s_ps = s_nbuttons;

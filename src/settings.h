@@ -40,7 +40,9 @@ typedef struct {
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */
     int overlay;            /* OVERLAY_*: the performance numbers on screen */
     int overlay_corner;     /* CORNER_* */
+    int invert_camera_y;    /* pushing the right stick up looks the other way */
     int skip_cutscenes;     /* Start ends any cutscene */
+    int extra_checkpoints;  /* more autosaves, and more places to come back to after dying */
     int skip_intros;        /* straight to the title screen, no logo movies */
     int language;           /* LANG_*: the game's text language */
     int pal;                /* report a European (PAL, 60 Hz) console */

@@ -36,7 +36,8 @@ The first time it starts, the game asks where your copy of the game is. Windows
 - On-screen button prompts follow the device you used last, with Xbox,
   PlayStation or Nintendo Switch glyphs for controllers (picked automatically
   for Sony and Nintendo pads, or set under Button prompts).
-- **F1**, or **L3 + R3** on a controller, opens the settings over the game:
+- **F1**, or **L3 + R3** on a controller, opens the settings and freezes the
+  game, sound and cutscenes included, until you close them:
   display mode (windowed, borderless or exclusive), monitor, render resolution
   (up to 5120x2880), frame rate, VSync, field of view, texture filtering,
   button prompts, the performance overlay, skipping cutscenes, extra

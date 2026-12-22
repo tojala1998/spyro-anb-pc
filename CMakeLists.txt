@@ -134,6 +134,7 @@ set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
 set_source_files_properties(${GEN}/recomp_0006.c PROPERTIES COMPILE_DEFINITIONS sub_00026030=gen_00026030)
 set_source_files_properties(${GEN}/recomp_0035.c PROPERTIES COMPILE_DEFINITIONS sub_00213440=gen_00213440)
 set_source_files_properties(${GEN}/recomp_0037.c PROPERTIES COMPILE_DEFINITIONS sub_0022A5D0=gen_0022A5D0)
+set_source_files_properties(${GEN}/recomp_0038.c PROPERTIES COMPILE_DEFINITIONS sub_00233FF0=gen_00233FF0)
 set_source_files_properties(${GEN}/recomp_0045.c PROPERTIES COMPILE_DEFINITIONS sub_00279340=gen_00279340)
 
 set_source_files_properties(${GEN}/recomp_0006.c ${GEN}/recomp_0011.c ${GEN}/recomp_0022.c ${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/redirect.h)

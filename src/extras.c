@@ -5,14 +5,17 @@
 #include <stdio.h>
 
 #include "recomp/gen/recomp_types.h"
+#include "dev.h"
 #include "extras.h"
 #include "game_link.h"
+#include "menu.h"
 #include "settings.h"
 
 #define GAME_STATE      0x003B33F4u     /* its current state; the first word is the state's number */
 #define IN_GAME         7u
 #define ELEMENT         0x003B60F8u     /* the breath in use */
 #define HEALTH          0x003B6010u     /* and after it the most he can have */
+#define SAVE_STATE      0x0039EA68u     /* 0: no autosave under way */
 #define DEGREES         0.01745329f
 
 void sub_00280D00(void);
@@ -23,6 +26,9 @@ void sub_0022D810(void);
 void xa2_set_volume(float volume);
 void sony_light(LONG rgb);
 void xbox_InputPress(WORD buttons, DWORD ms);
+DWORD xbox_InputSetState(DWORD port, const XINPUT_VIBRATION *vibration);
+void mcpx_apu_hold(int hold);
+void xbox_FrameCountersHold(int hold);
 
 static int playing(void)
 {
@@ -62,6 +68,25 @@ void take_damage(void)
     if (hit > 0)
         MEMF(g_esp + 4) = hit * times[g_settings.damage];
     sub_001504F0();
+}
+
+/* ---- behind the menu ----------------------------------------------------- */
+/* The Developer tab's jumps need the game to run, and so does a save. */
+int extras_hold(void)
+{
+    static const XINPUT_VIBRATION still;
+    static int was;
+    const int hold = !menu_up() || dev_busy() ? HOLD_NONE : MEM32(SAVE_STATE) ? HOLD_SAVING : HOLD_ALL;
+    DWORD i;
+
+    if ((hold != HOLD_NONE) != was) {
+        was = hold != HOLD_NONE;
+        mcpx_apu_hold(was);
+        xbox_FrameCountersHold(was);
+        for (i = 0; was && i < XUSER_MAX_COUNT; i++)
+            xbox_InputSetState(i, &still);
+    }
+    return hold;
 }
 
 /* ---- in another window --------------------------------------------------- */

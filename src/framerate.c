@@ -21,6 +21,7 @@
 #include "settings.h"
 
 #define DT        0x0039F3C0u   /* seconds since the last frame */
+#define TOTAL_TIME 0x003D006Cu  /* all of them together */
 #define TICK      0x0039F35Cu   /* 1/60: fades step by it, and four of it are the longest frame */
 #define ROPE_STEP 0x00387820u   /* 1/30, a rope's step in each update */
 #define TEXT_STEP 0x0038B8E0u   /* 1/30, the text's; the animations read it too */
@@ -31,10 +32,12 @@
 #define TEXT_BOX  0x003B9C04u   /* the box of scrolling text */
 
 void gen_00026030(void);
+void gen_00233FF0(void);
 void gen_0022A5D0(void);
 void gen_00213440(void);
 void gen_00279340(void);
 
+static float s_save_dt;         /* a save's own time, while the rest stands still */
 static int s_on;                /* 0 at the original rate: nothing is touched */
 static int s_tick;              /* this frame is one of the 60 a second the original would have had */
 
@@ -70,21 +73,47 @@ static float shown_for(float dt)
     return (float)(n * step);
 }
 
+/* An autosave's step, which waits a moment before it writes. */
+void sub_00233FF0(void)
+{
+    const float dt = MEMF(DT);
+
+    if (s_save_dt > 0)
+        MEMF(DT) = s_save_dt;
+    gen_00233FF0();
+    MEMF(DT) = dt;
+}
+
 /* The game's update. The frame has just been timed. */
 void sub_00026030(void)
 {
     const float tick = MEMF(TICK), rope = MEMF(ROPE_STEP);
     static float s_part;
     float dt;
+    int hold;
 
+    hold = extras_hold();               /* before a jump is made, for the update it needs */
     dev_update();
     extras_update();
-    if (MEM8(IN_STEP))
+    s_save_dt = 0;
+    if (hold) {
+        /* No time passes. The game is still drawn, for a choice in the menu to show at once. */
+        MEMF(TOTAL_TIME) -= MEMF(DT);
+        if (hold == HOLD_ALL) {
+            MEMF(DT) = 0.00001f;
+            g_eax = 0;                  /* go on */
+            g_esp += 4;
+            return;
+        }
+        s_save_dt = MEMF(DT);
+        MEMF(DT) = 0.0005f;
+    }
+    if (MEM8(IN_STEP) && !hold)
         MEMF(DT) = shown_for(MEMF(DT));
     if (g_dev_speed != 1)
         MEMF(DT) *= g_dev_speed;
     dt = MEMF(DT);
-    s_on = g_dev_speed != 1 || settings_frame_rate_unlocked() || !MEM8(IN_STEP);
+    s_on = hold || g_dev_speed != 1 || settings_frame_rate_unlocked() || !MEM8(IN_STEP);
     if (!s_on) {
         gen_00026030();
         return;

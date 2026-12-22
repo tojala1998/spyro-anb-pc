@@ -1275,6 +1275,11 @@ void poll_pad()
 
 } /* namespace */
 
+int menu_up(void)
+{
+    return s_open || s_ask;
+}
+
 int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     const bool repeat = (l & (1 << 30)) != 0;

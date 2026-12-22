@@ -92,7 +92,8 @@ Settings
 --------
 
 Press F1 in the game, or L3 and R3 together on a controller, to change them
-while you play. Most apply at once; the others say "(require restart)".
+while you play. The game stands still until you close them. Most apply at
+once; the others say "(require restart)".
 They are kept in spyro.ini beside the game, which you can also edit by hand:
 
   Display mode                Windowed, Borderless or Exclusive; F11 and

@@ -18,6 +18,9 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l);
  * window's back buffer. */
 void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int height);
 
+/* The menu or the quit prompt is up. From any thread. */
+int menu_up(void);
+
 /* What the menu asks of the renderer (gpu_backend.c). All apply at once. */
 void gpu_render_size(int height, int *w, int *h);   /* what a RenderResolution draws */
 void gpu_apply_resolution(void);

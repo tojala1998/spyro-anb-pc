@@ -15,6 +15,9 @@ void take_damage(void);                 /* Spyro is hit */
 
 /* Before each of the game's updates, on its thread. */
 void extras_update(void);
+/* Whether the game stands still behind the menu. Stops the sound with it. */
+enum { HOLD_NONE, HOLD_ALL, HOLD_SAVING };     /* the last: all but a save */
+int extras_hold(void);
 /* The game's window was left or come back to. From any thread. */
 void extras_away(int away);
 /* After the settings changed: what applies to a game nobody is looking at. */

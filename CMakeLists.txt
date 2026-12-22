@@ -107,7 +107,11 @@ set(GAME_SOURCES
     src/prompts.c
     src/text_pc.c
     src/sampler.c
+    src/setup.c
+    src/import.c
+    src/dubs.c
     src/game.rc
+    src/app.manifest
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
     # src/custom_renderer.c
@@ -148,6 +152,11 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
     shcore
+    comctl32
+    bcrypt
+    ole32
+    uuid
+    shell32
     # Lets the fault handler resolve the host RIP back to the generated
     # function's symbol, i.e. to the guest function that faulted.
     dbghelp
@@ -160,30 +169,6 @@ if(MSVC)
     )
     # The generated code files can be very large. Increase object file section limit.
     target_compile_options(${PROJECT_NAME} PRIVATE /bigobj)
-endif()
-
-# ── Launcher ────────────────────────────────────────────────────
-#
-# A settings window for spyro.ini with a Play button, built beside the game.
-add_executable(spyro_launcher WIN32
-    src/launcher/launcher.c
-    src/launcher/import.c
-    src/launcher/dubs.c
-    src/text_pc.c
-    src/launcher/launcher.rc
-    src/launcher/launcher.manifest
-    src/settings.c
-)
-target_include_directories(spyro_launcher PRIVATE src src/launcher)
-target_link_libraries(spyro_launcher PRIVATE shell32 user32 comctl32 bcrypt ole32 uuid)
-# The game folder of this checkout, for the launcher's "installed" check
-# while developing; Setup's game_files beside the .exe comes first.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/game_files/default.xbe")
-    target_compile_definitions(spyro_launcher PRIVATE
-        SPYRO_DEV_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game_files")
-endif()
-if(MSVC)
-    target_link_options(spyro_launcher PRIVATE /ENTRY:wWinMainCRTStartup)
 endif()
 
 # ── Game-specific additions ─────────────────────────────────────

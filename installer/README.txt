@@ -10,17 +10,18 @@ Spyro: A New Beginning for the original Xbox (title VU-074, version 1). Setup
 copies the game's files from it: a folder with the game's files, the disc in a
 drive that can read it, or an Xbox disc image (.iso, full or trimmed).
 
-This is an early release: only the first level has been played through, so
-expect bugs further in. Reports are welcome at
-https://github.com/Starkka15/spyro-anb-pc/issues
+It is a fork of the original PC port by Starkka15
+(https://github.com/Starkka15/spyro-anb-pc), with more features on top.
+
+Only the first level has been played through, so expect bugs further in.
 
 
 Playing
 -------
 
-Start "The Legend of Spyro - A New Beginning" from the Start menu. It opens the
-launcher, where the settings are; Play starts the game. "Play (skip launcher)"
-starts the game straight away with the settings you saved.
+Start "The Legend of Spyro - A New Beginning" from the Start menu. If the game's
+files aren't there yet, it asks for them first. "Game files and repair"
+reinstalls them, adds the PS2 voices, or resets the settings.
 
   F1            settings (L3 and R3 together on a controller)
   F11           window or fullscreen (remembered; Alt+Enter too)
@@ -36,7 +37,7 @@ time. If the controller you are using is unplugged, the game pauses; plug it
 back in, or press a key, to carry on.
 
 The on-screen button prompts show Xbox, PlayStation or Nintendo Switch buttons.
-"Button prompts" in the launcher sets which; Auto picks PlayStation for a Sony
+"Button prompts" in the settings sets which; Auto picks PlayStation for a Sony
 controller, Switch for a Nintendo one, and Xbox for everything else. Some
 controllers present themselves as Xbox ones (many third-party pads, adapters,
 Steam Input), so Auto can't tell what they are: choose the style yourself.
@@ -48,9 +49,9 @@ Voices and text from the European PS2 disc
 The Xbox game's cutscenes only have English voices, and some lines of its
 translations were left in English. The European PS2 release (SLES-54359) has
 the cutscenes dubbed in French, Spanish, German, Italian and Dutch and finishes
-more of the text. If you have it, the launcher can copy both from it:
+more of the text. If you have it, the game can copy both from it:
 
-  1. Click "Add from PS2 disc..." in the launcher.
+  1. Press F1 and choose Add PS2 voices and text, under Game.
   2. Choose the PS2 disc in a drive, a folder with its files, or an .iso of it.
   3. Choose the language under Language.
 
@@ -81,7 +82,7 @@ Keyboard and mouse
 On-screen button prompts follow whatever you used last: keys and the mouse
 when you play with them, the controller's buttons when you pick up a pad.
 
-Every key can be changed in mkb.ini ("Key bindings..." in the launcher). The
+Every key can be changed in mkb.ini (F1, Controls, Open key bindings file). The
 file explains itself; delete it to get the defaults back.
 
 
@@ -89,9 +90,8 @@ Settings
 --------
 
 Press F1 in the game, or L3 and R3 together on a controller, to change them
-while you play. Most apply at once; the others say "(require restart)". The
-launcher sets them too, and writes spyro.ini beside the game. You can edit it
-by hand:
+while you play. Most apply at once; the others say "(require restart)".
+They are kept in spyro.ini beside the game, which you can also edit by hand:
 
   Display mode                Windowed, Borderless or Exclusive; F11 and
                               resizing the window are remembered
@@ -118,8 +118,8 @@ by hand:
 Saves
 -----
 
-Saves are kept in %LOCALAPPDATA%\xboxrecomp (the launcher's "Saves folder"
-button opens it). Uninstalling leaves them alone.
+Saves are kept in %LOCALAPPDATA%\xboxrecomp (F1, Save & Quit, Open saves
+folder). Uninstalling leaves them alone.
 
 
 If something goes wrong
@@ -141,5 +141,6 @@ The Legend of Spyro: A New Beginning was developed by Krome Studios and
 published by Sierra Entertainment; Spyro is a trademark of its owner. This port
 is not affiliated with or endorsed by any of them.
 
-Built with xboxrecomp (MIT). It includes code from xemu under the LGPL 2.1;
+The original PC port is by Starkka15 and is GPL-3.0; so is this fork, apart from
+a few files that are also MIT. Built with xboxrecomp (MIT). It includes code from xemu under the LGPL 2.1;
 see LICENSES.txt.

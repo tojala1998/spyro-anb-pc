@@ -14,7 +14,7 @@
  * the spans' bytes. Ours has two spans: the 20-byte entry, then the text.
  *
  * Shared by the game (refreshed at start for the chosen language) and the
- * launcher (after the PS2 import rewrites the overlays).
+ * PS2 import (dubs.c, after it rewrites the overlays).
  */
 #include "text_pc.h"
 

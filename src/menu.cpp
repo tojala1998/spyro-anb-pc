@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /*
  * What the port draws over the game: the settings menu (F1, or L3 and R3
  * together), the quit prompt (the PS button, or the menu's last tab) and the
@@ -34,6 +35,7 @@ extern "C" {
 #include "hid_sony.h"
 #include "mkb_input.h"
 #include "settings.h"
+#include "setup.h"
 }
 
 using Rml::String;
@@ -209,7 +211,10 @@ void invert_mouse()
 }
 
 void save_now();
-void ask_open();
+void ask_open(int then);
+
+/* What happens once the game has closed. */
+enum { THEN_QUIT, THEN_RESTART, THEN_FILES, THEN_DUBS };
 
 Rml::Vector<Item> s_items;
 
@@ -314,6 +319,13 @@ void add_items()
     flag(TAB_GAME, "Write log file", "Writes spyro.log beside the game, for bug reports. Costs a little speed.", RESTART,
          [](int) { return g_settings.log; }, [](int, int v) { save_flag(&g_settings.log, "Log", v); });
 
+    s_items.push_back({ TAB_GAME, "Add PS2 voices and text",
+        "Copies the French, Spanish, German, Italian and Dutch cutscene voices, and more finished translations, from your own European PS2 disc or an .iso of it. Needs about 700 MB. The game closes while it copies, then starts again.",
+        LIVE, 0, nullptr, [](int, int) { ask_open(THEN_DUBS); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_GAME, "Reinstall game files",
+        "Copies the game's files again from your own Xbox disc, folder or disc image. Use it if something is missing or damaged. Your saves and settings are kept. The game closes while it copies, then starts again.",
+        LIVE, 0, nullptr, [](int, int) { ask_open(THEN_FILES); }, nullptr, 0, ACTION });
+
     flag(TAB_CONTROLS, "Invert camera up and down",
          "Turns around what up and down on the right stick do to the camera, but not the mouse. Left and right have their own setting in the "
          "game's options.", LIVE,
@@ -341,6 +353,10 @@ void add_items()
              invert_mouse();
          });
 
+    s_items.push_back({ TAB_CONTROLS, "Open key bindings file",
+        "Opens mkb.ini, where every key and mouse button can be changed. Save the file, then restart the game to use the new keys.",
+        LIVE, 0, nullptr, [](int, int) { setup_open_keys(); }, nullptr, 0, ACTION });
+
     for (int pass = 0; pass < 2; pass++)            /* the Edge's extra buttons first */
         for (int b = 0; b < s_nbuttons; b++) {
             const String label = button_label(sony_button_name(b));
@@ -356,8 +372,14 @@ void add_items()
     s_items.push_back({ TAB_QUIT, "Save now",
         "Saves what the game's own autosave does: health, gems, upgrades and story progress. Loading it starts you at the last place the game autosaved, not where you are standing.", LIVE, 0,
         nullptr, [](int, int) { save_now(); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_QUIT, "Open saves folder",
+        "Opens the folder your saves are in, so you can copy them somewhere safe.",
+        LIVE, 0, nullptr, [](int, int) { setup_open_saves(); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_QUIT, "Restart game",
+        "Saves first when it can, then starts the game again. Use it after changing a setting that needs a restart.",
+        LIVE, 0, nullptr, [](int, int) { ask_open(THEN_RESTART); }, nullptr, 0, ACTION });
     s_items.push_back({ TAB_QUIT, "Quit game", "Saves first when it can, then closes the game. You are asked before it does.", LIVE, 0,
-        nullptr, [](int, int) { ask_open(); }, nullptr, 0, ACTION });
+        nullptr, [](int, int) { ask_open(THEN_QUIT); }, nullptr, 0, ACTION });
 }
 
 /* Differs from what the running game was started with. */
@@ -404,6 +426,7 @@ bool s_drop_built;
 /* The quit prompt. */
 enum { ASK_NONE, ASK_QUIT, ASK_SAVING, ASK_FAILED, ASK_LEAVING };
 int s_ask, s_ask_sel;               /* sel: 0 quit, 1 cancel */
+int s_ask_then;                     /* THEN_* */
 int s_ask_save;                     /* SAVE_READY and so on, as the prompt says */
 bool s_ask_refresh;
 
@@ -492,11 +515,21 @@ void save_now()
         game_save_start();
 }
 
-void ask_open()
+/* Closes the game, and starts it again when that was the idea. */
+void leave()
+{
+    static const char *const ARGS[] = { "", "", "/setup-files", "/setup-dubs" };
+    if (s_ask_then != THEN_QUIT)
+        setup_restart_after(ARGS[s_ask_then]);
+    gpu_quit();
+}
+
+void ask_open(int then)
 {
     if (s_state < 0 || s_ask)
         return;
     s_ask = ASK_QUIT;
+    s_ask_then = then;
     s_ask_sel = 1;
     s_ask_save = game_save_ready();
     s_ask_refresh = true;
@@ -520,7 +553,7 @@ void ask_quit()
         game_save_start();
     } else {
         s_ask = ASK_LEAVING;
-        gpu_quit();
+        leave();
     }
     s_ask_refresh = true;
 }
@@ -542,7 +575,7 @@ void follow_save()
         s_ask_sel = 1;
         s_ask_refresh = true;
         if (r == SAVE_DONE)
-            gpu_quit();
+            leave();
     } else {
         s_now = r == SAVE_DONE ? NOW_SAVED : NOW_FAILED;
         s_refresh = true;
@@ -835,22 +868,24 @@ void refresh_drop()
 void refresh_ask()
 {
     static const char *const SAVES[] = {
-        "Your progress is saved first. Next time you start from the last place the game autosaved.",
+        "Your progress is saved first. Loading it starts you at the last place the game autosaved.",
         "You haven't picked a save slot this time, so <b>nothing will be saved</b>.",
         "You aren't in a level, so there is nothing to save.",
     };
-    String t = "<h1>Quit game?</h1><p>";
+    static const char *const HEAD[] = { "Quit game?", "Restart game?", "Close the game to copy files?", "Close the game to copy files?" };
+    static const char *const YES[] = { "Quit game", "Restart", "Continue", "Continue" };
+    String t = String("<h1>") + HEAD[s_ask_then] + "</h1><p>";
     if (s_ask == ASK_SAVING)
         t = "<h1>Saving</h1><p>The game closes as soon as it is done.</p>";
     else if (s_ask == ASK_LEAVING)
-        t = "<h1>Closing</h1><p>See you next time.</p>";
+        t = "<h1>Closing</h1><p>" + String(s_ask_then == THEN_QUIT ? "See you next time." : "Back in a moment.") + "</p>";
     else {
         if (s_ask == ASK_FAILED)
             t = "<h1>The game couldn't save</h1><p>Quit anyway? Anything since your last save would be lost.";
         else
             t += SAVES[s_ask_save];
         t += CreateString("</p><div id=\"answers\"><answer ask=\"0\"%s>%s</answer><answer ask=\"1\"%s>Cancel</answer></div>",
-                          s_ask_sel ? "" : " class=\"sel\"", s_ask == ASK_FAILED ? "Quit without saving" : "Quit game",
+                          s_ask_sel ? "" : " class=\"sel\"", s_ask == ASK_FAILED ? "Quit without saving" : YES[s_ask_then],
                           s_ask_sel ? " class=\"sel\"" : "");
     }
     s_ask_doc->GetElementById("ask")->SetInnerRML(t);
@@ -996,7 +1031,7 @@ void poll_pad()
         if (s_ask)
             ask_close();
         else
-            ask_open();
+            ask_open(THEN_QUIT);
     }
     if (sony != s_held || kind != s_pad) {
         s_held = sony;

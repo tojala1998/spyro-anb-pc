@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /* The numbers behind the FPS counter. See perf.c. */
 #ifndef SPYRO_PERF_H
 #define SPYRO_PERF_H

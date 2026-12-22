@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /* The look of the settings menu, the quit prompt and the performance overlay
  * (src/menu.cpp). Built into the .exe.
  * Sizes are in dp: 1280x720 of them fill the window at any resolution. */

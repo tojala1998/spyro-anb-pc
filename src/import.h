@@ -12,7 +12,8 @@ enum { IMPORT_OK = 0, IMPORT_FAILED = 1, IMPORT_WRONG_VERSION = 2, IMPORT_CANCEL
  * the "installed" message on success. Returns an IMPORT_ code. */
 int import_game(HWND parent, const wchar_t *src, const wchar_t *dest, int quiet);
 
-/* Whether `dest` holds the game (its default.xbe). */
-int import_installed(const wchar_t *dest);
+/* How many of the game's files `dir` lacks. The first few go into `names`,
+ * one to a line. */
+int import_missing(const wchar_t *dir, wchar_t *names, size_t cap);
 
 #endif

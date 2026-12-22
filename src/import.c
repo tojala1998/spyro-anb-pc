@@ -1,7 +1,7 @@
 /*
  * Installing the game files from the player's own copy of the game.
  *
- * The port ships without any of the game: Setup (and the launcher, when the
+ * The port ships without any of the game: Setup (and the game, when the
  * files are missing) asks where the game is and copies it into game_files
  * beside the .exe. The source can be
  *
@@ -33,7 +33,7 @@
 #include <wchar.h>
 
 #include "import.h"
-#include "launcher_res.h"
+#include "setup_res.h"
 
 /* SHA-1 of the default.xbe this build was recompiled from. */
 static const char XBE_SHA1[] = "475b618a459ad788da063269f29a4eb82206f09f";
@@ -473,9 +473,39 @@ int import_game(HWND parent, const wchar_t *src, const wchar_t *dest, int quiet)
     return result;
 }
 
-int import_installed(const wchar_t *dest)
+int import_missing(const wchar_t *dir, wchar_t *names, size_t cap)
 {
-    wchar_t p[MAX_PATH];
-    swprintf(p, MAX_PATH, L"%ls\\default.xbe", dest);
-    return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
+    static const wchar_t *const FILES[] = {
+    L"default.xbe", L"data_xb.rkv", L"music\\music_CSB_18.xms", L"music\\music_CSB_27.xms",
+    L"music\\music_CSB_28.xms", L"music\\music_CSB_29.xms", L"music\\music_CSZ_90.xms",
+    L"music\\music_convexity.xms", L"music\\music_credits.xms", L"music\\music_cs_guardian.xms",
+    L"music\\music_csa_11.xms", L"music\\music_csa_20.xms", L"music\\music_csc_04.xms",
+    L"music\\music_csc_17.xms", L"music\\music_csz_04.xms", L"music\\music_csz_05.xms",
+    L"music\\music_csz_09.xms", L"music\\music_csz_11.xms", L"music\\music_csz_24.xms",
+    L"music\\music_csz_28.xms", L"music\\music_csz_31.xms", L"music\\music_cynderslair.xms",
+    L"video\\attract_50.xmv", L"video\\attract_60.xmv", L"video\\csc_19_50.xmv", L"video\\csc_19_60.xmv",
+    L"video\\csc_20_50.xmv", L"video\\csc_20_60.xmv", L"video\\csd_14_50.xmv", L"video\\csd_14_60.xmv",
+    L"video\\csd_15_50.xmv", L"video\\csd_15_60.xmv", L"video\\cse_18_50.xmv", L"video\\cse_18_60.xmv",
+    L"video\\cse_19_50.xmv", L"video\\cse_19_60.xmv", L"video\\csz_10_50.xmv", L"video\\csz_10_60.xmv",
+    L"video\\csz_80_50.xmv", L"video\\csz_80_60.xmv", L"video\\csz_84_50.xmv", L"video\\csz_84_60.xmv",
+    L"video\\elijah_50.xmv", L"video\\elijah_60.xmv", L"video\\krome_50.xmv", L"video\\krome_60.xmv",
+    L"video\\menu_50.xmv", L"video\\menu_60.xmv", L"video\\sierra2_50.xmv", L"video\\sierra2_60.xmv",
+    L"video\\tislogo_50.xmv", L"video\\tislogo_60.xmv",
+    };
+    int missing = 0;
+    size_t i;
+
+    *names = 0;
+    for (i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        wchar_t p[MAX_PATH];
+        const size_t used = wcslen(names);
+        swprintf(p, MAX_PATH, L"%ls\\%ls", dir, FILES[i]);
+        if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES)
+            continue;
+        if (++missing <= 6)
+            swprintf(names + used, cap - used, L"%ls\n", FILES[i]);
+        else if (missing == 7)
+            swprintf(names + used, cap - used, L"and more");
+    }
+    return missing;
 }

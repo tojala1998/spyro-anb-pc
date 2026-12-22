@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /*
  * What the FPS counter shows. Frames come from the render thread as they are
  * presented; the PC's own numbers are read twice a second on a thread that only

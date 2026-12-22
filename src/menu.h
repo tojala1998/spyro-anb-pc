@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /* The settings menu over the game: F1, or L3 and R3 together. See menu.cpp. */
 #ifndef SPYRO_MENU_H
 #define SPYRO_MENU_H

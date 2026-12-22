@@ -16,7 +16,7 @@ LANGS = ['English', 'French', 'Spanish', 'German', 'Italian', 'Dutch']
 
 PC = {
     'English': {
-        'TEXT_XBOX_FATAL': "There's a problem with the game files. They may be missing or damaged. Reinstall them from the launcher.",
+        'TEXT_XBOX_FATAL': "There's a problem with the game files. They may be missing or damaged. Reinstall them: F1 > Game > Reinstall game files.",
         'TEXT_MEMCARD_MANAGECARD': 'Quit to Desktop',
         'TEXT_MEMCARD_NOFREESPACE': "There isn't enough free disk space to save games.||You need to free %d more blocks (16 KB each).",
         'TEXT_MEMCARD_AUTOSAVEWARN2': "Please don't close the game or turn off your PC while the game is autosaving.||Press @ to continue.",
@@ -24,7 +24,7 @@ PC = {
         'TEXT_MEMCARD_RESETWARN2': 'Warning!||Quitting to the desktop will lose your game data.||Continue?',
     },
     'French': {
-        'TEXT_XBOX_FATAL': "Les fichiers du jeu présentent une anomalie. Ils sont peut-être absents ou endommagés. Réinstallez-les depuis le lanceur.",
+        'TEXT_XBOX_FATAL': "Les fichiers du jeu présentent une anomalie. Ils sont peut-être absents ou endommagés. Réinstallez-les : F1 > Game > Reinstall game files.",
         'TEXT_MEMCARD_MANAGECARD': 'Quitter vers le bureau',
         'TEXT_MEMCARD_NOFREESPACE': "Il n'y a pas assez d'espace disque libre pour sauvegarder les parties.||Vous avez besoin de %d blocs supplémentaires (16 Ko chacun).",
         'TEXT_MEMCARD_AUTOSAVEWARN2': 'Ne pas fermer le jeu ni éteindre le PC pendant la sauvegarde.||Appuyez sur @ pour continuer.',
@@ -32,7 +32,7 @@ PC = {
         'TEXT_MEMCARD_RESETWARN2': 'Attention !||Quitter vers le bureau va faire perdre vos données de jeu.||Continuer ?',
     },
     'Spanish': {
-        'TEXT_XBOX_FATAL': 'Hay un problema con los archivos del juego. Puede que falten o estén dañados. Vuelve a instalarlos desde el lanzador.',
+        'TEXT_XBOX_FATAL': 'Hay un problema con los archivos del juego. Puede que falten o estén dañados. Vuelve a instalarlos: F1 > Game > Reinstall game files.',
         'TEXT_MEMCARD_MANAGECARD': 'Salir al escritorio',
         'TEXT_MEMCARD_NOFREESPACE': 'No hay suficiente espacio libre en el disco para guardar partidas.||Se necesitan %d bloques libres más (de 16 KB cada uno).',
         'TEXT_MEMCARD_AUTOSAVEWARN2': 'No cierres el juego ni apagues el PC mientras se guarda la partida automáticamente.||Pulsa @ para continuar.',
@@ -40,7 +40,7 @@ PC = {
         'TEXT_MEMCARD_RESETWARN2': '¡Atención!||Si sales al escritorio, perderás los datos de la partida.||¿Continuar?',
     },
     'German': {
-        'TEXT_XBOX_FATAL': 'Mit den Spieldateien ist ein Problem aufgetreten. Möglicherweise fehlen sie oder sind beschädigt. Installiere sie über den Launcher neu.',
+        'TEXT_XBOX_FATAL': 'Mit den Spieldateien ist ein Problem aufgetreten. Möglicherweise fehlen sie oder sind beschädigt. Installiere sie neu: F1 > Game > Reinstall game files.',
         'TEXT_MEMCARD_MANAGECARD': 'Zum Desktop',
         'TEXT_MEMCARD_NOFREESPACE': 'Auf der Festplatte ist nicht genug Platz frei, um Spiele zu speichern.||Du musst noch %d Blöcke (je 16 KB) freigeben.',
         'TEXT_MEMCARD_AUTOSAVEWARN2': 'Bitte das Spiel nicht beenden und den PC nicht ausschalten, während das Spiel automatisch speichert.||Weiter mit @',
@@ -48,7 +48,7 @@ PC = {
         'TEXT_MEMCARD_RESETWARN2': 'Warnung!||Durch Beenden zum Desktop gehen deine Spieldaten verloren.||Fortfahren?',
     },
     'Italian': {
-        'TEXT_XBOX_FATAL': 'Si è verificato un problema con i file di gioco. Potrebbero essere mancanti o danneggiati. Reinstallali dal launcher.',
+        'TEXT_XBOX_FATAL': 'Si è verificato un problema con i file di gioco. Potrebbero essere mancanti o danneggiati. Reinstallali: F1 > Game > Reinstall game files.',
         'TEXT_MEMCARD_MANAGECARD': 'Esci al desktop',
         'TEXT_MEMCARD_NOFREESPACE': "Non c'è abbastanza spazio libero sul disco per salvare le partite.||Devi liberare altri %d blocchi (da 16 KB ciascuno).",
         'TEXT_MEMCARD_AUTOSAVEWARN2': 'Non chiudere il gioco e non spegnere il PC durante il salvataggio automatico.||Premi @ per continuare.',
@@ -56,7 +56,7 @@ PC = {
         'TEXT_MEMCARD_RESETWARN2': 'Attenzione!||Uscendo al desktop perderai i dati di gioco.||Continuare?',
     },
     'Dutch': {
-        'TEXT_XBOX_FATAL': 'Er is een probleem met de gamebestanden. Misschien ontbreken ze of zijn ze beschadigd. Installeer ze opnieuw via de launcher.',
+        'TEXT_XBOX_FATAL': 'Er is een probleem met de gamebestanden. Misschien ontbreken ze of zijn ze beschadigd. Installeer ze opnieuw: F1 > Game > Reinstall game files.',
         'TEXT_MEMCARD_MANAGECARD': 'Naar bureaublad',
         'TEXT_MEMCARD_NOFREESPACE': 'Er is onvoldoende vrije schijfruimte om games op te slaan.||Je hebt nog %d vrije blokken (van 16 KB) nodig.',
         'TEXT_MEMCARD_AUTOSAVEWARN2': 'Sluit de game niet af en zet de pc niet uit terwijl de game automatisch wordt opgeslagen.||Druk op @ om door te gaan.',

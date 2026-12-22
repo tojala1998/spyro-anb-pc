@@ -34,8 +34,8 @@
 #include <wchar.h>
 
 #include "dubs.h"
-#include "../text_pc.h"
-#include "launcher_res.h"
+#include "text_pc.h"
+#include "setup_res.h"
 
 #define SECTOR 2048u
 #define WM_DUBS_PROGRESS (WM_APP + 11)

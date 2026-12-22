@@ -1,4 +1,6 @@
 #include <windows.h>
+#include <commctrl.h>
+#include "setup_res.h"
 #include "version.h"
 
 1 ICON "../res/spyro.ico"
@@ -30,4 +32,15 @@ BEGIN
     BEGIN
         VALUE "Translation", 0x409, 1200
     END
+END
+
+/* The progress window of import.c and dubs.c. */
+IDD_IMPORT DIALOGEX 0, 0, 260, 66
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION
+CAPTION "Installing the game files"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "", IDC_IMPORT_TEXT, 10, 10, 240, 10, SS_PATHELLIPSIS
+    CONTROL         "", IDC_IMPORT_BAR, "msctls_progress32", WS_BORDER, 10, 24, 240, 12
+    PUSHBUTTON      "Cancel", IDCANCEL, 200, 44, 50, 14
 END

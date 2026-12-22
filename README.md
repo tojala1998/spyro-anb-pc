@@ -5,27 +5,28 @@ recompilation with [xboxrecomp](https://github.com/sp00nznet/xboxrecomp): the
 Xbox program is translated to C ahead of time and runs directly, not in an
 emulator.
 
-> **About this port.** This port isn't mine to gatekeep. It's a basic starting
-> point to build on (features, fixes, polish), not a finished or maintained product. If
-> you feel up to it, feel free to continue the work; forks and pull requests are welcome.
-
-> **Issues are on hold.** I've seen the open issues and they will be worked on,
-> but I'm working on another project at the moment.
+> **This is a fork.** The original PC port is
+> [spyro-anb-pc](https://github.com/Starkka15/spyro-anb-pc) by
+> [Starkka15](https://github.com/Starkka15), who got the game running on PC and
+> invited others to build on it. This fork does that: it adds features, comfort
+> and fixes on top of that work, and goes its own way from there. It would not
+> exist without the original. Problems you find here belong to this fork, so
+> please don't report them to Starkka15.
 
 **This repository contains none of the game.** You need your own copy of The
 Legend of Spyro: A New Beginning for the original Xbox (title VU-074,
 version 1). Setup copies the game's files from a folder, a disc drive, or an
 Xbox disc image (.iso, full or trimmed) and checks the version first.
 
-> **Early release.** Only the first level has been played through. Expect bugs
-> later in the game; reports are welcome in Issues (set `Log = 1` in
-> `spyro.ini` and attach `spyro.log`, or `crash.txt` if it crashed).
+> **Early days.** Only the first level has been played through. Expect bugs
+> later in the game.
 
 ## Playing
 
-Download `SpyroANB-PC-<version>-Setup.exe` from
-[Releases](../../releases), run it, and point it at your copy of the game.
-Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
+This fork has no download yet: build it as described below. The original port's
+Setup is on [its Releases page](https://github.com/Starkka15/spyro-anb-pc/releases).
+The first time it starts, the game asks where your copy of the game is. Windows
+10 or 11 (64-bit) with a DirectX 11 graphics card.
 
 - Keyboard and mouse, any XInput controller, or a DualSense / DualShock 4
   (USB or Bluetooth, read directly, no extra software). Keys can be changed in
@@ -40,7 +41,8 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
   (up to 5120x2880), VSync, button prompts,
   the performance overlay, skipping cutscenes, extra checkpoints, inverting the camera, keyboard and mouse, and what every
   PlayStation button does. Those apply at once. Widescreen, language, skipping the logo movies, console region and the
-  log need a restart, and say so. The launcher has most of them too.
+  log need a restart, and say so; **Restart game** is in the same menu.
+- **F11** switches between a window and the fullscreen mode you used last.
 - **Save & Quit** in that menu saves with the game's own autosave and closes the
   game. The **PS button** opens the same question from anywhere, unless you gave
   it something else to do. Loading starts you at the last place the game
@@ -60,11 +62,11 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
 The Xbox game's cutscenes only have English voices, and some of its
 translated text was left in English. The European PS2 release (SLES-54359,
 "Europe, Australia") has the cutscenes dubbed in French, Spanish, German,
-Italian and Dutch and finishes more of the text, so the launcher can borrow
+Italian and Dutch and finishes more of the text, so the game can borrow
 them from it:
 
 1. Install the game as usual from your Xbox copy.
-2. In the launcher, click **Add from PS2 disc...** and choose the PS2 disc in
+2. In the F1 menu, under Game, choose **Add PS2 voices and text**, then the disc in
    a drive, a folder with its files, or an `.iso` of it.
 3. Pick the language under **Language**.
 
@@ -111,7 +113,22 @@ The Legend of Spyro: A New Beginning was developed by Krome Studios and
 published by Sierra Entertainment; Spyro is a trademark of its owner. This
 port is not affiliated with or endorsed by any of them.
 
-The port's own code is GPL-3.0 (see LICENSE). The xboxrecomp runtime is MIT
+The original PC port is the work of
+[Starkka15](https://github.com/Starkka15/spyro-anb-pc) and is GPL-3.0
+([LICENSE](LICENSE)). This fork as a whole, the changes to its files and the
+finished program included, stays GPL-3.0.
+
+The parts of this fork written from scratch are also free to use under the MIT
+license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
+
+- the menu, quit prompt and overlay: `src/menu.cpp`, `src/menu.h`, `res/ui/menu.rcss`
+- the performance numbers: `src/perf.c`, `src/perf.h`
+- saving, checkpoints, cutscene skipping and the camera: `src/game_link.c`, `src/game_link.h`
+
+`src/setup.c`, `src/import.c` and `src/dubs.c` come from the original port's
+launcher and are GPL-3.0 like the rest of it.
+
+The xboxrecomp runtime is MIT
 and includes components from xemu under the LGPL 2.1; see
 [installer/LICENSES.txt](installer/LICENSES.txt).
 

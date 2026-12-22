@@ -1,4 +1,4 @@
-"""Test images for the launcher's importer: writes an Xbox disc image
+"""Test images for the importer: writes an Xbox disc image
 (XDVDFS) of a folder, so the importer can be tried without a real disc.
 
     make_xiso.py <folder> <out.iso> [--redump]

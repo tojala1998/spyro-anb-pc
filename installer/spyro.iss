@@ -3,7 +3,7 @@
 ; Installs the two programs per user (no administrator rights, and the
 ; settings files beside them stay writable), then copies the game from the
 ; player's own copy: a folder or disc drive, or an Xbox disc image. The copy
-; is done by the launcher (spyro_launcher.exe /import), which reads Xbox
+; is done by the game (spyro_anb_recomp.exe /import), which reads Xbox
 ; disc images and checks the game's version; Setup only asks where it is.
 ;
 ;   G:\InnoSetup\ISCC.exe installer\spyro.iss      -> release\
@@ -27,7 +27,7 @@ ExtraDiskSpaceRequired=2100000000
 OutputDir=..\release
 OutputBaseFilename=SpyroANB-PC-{#AppVersion}-Setup
 SetupIconFile=..\res\spyro.ico
-UninstallDisplayIcon={app}\spyro_launcher.exe
+UninstallDisplayIcon={app}\spyro_anb_recomp.exe
 UninstallDisplayName=The Legend of Spyro: A New Beginning (PC port)
 Compression=lzma2/max
 SolidCompression=yes
@@ -38,18 +38,22 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 
 [Files]
 Source: "..\build\spyro_anb_recomp.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\build\spyro_launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#AppTitle}"; Filename: "{app}\spyro_launcher.exe"
-Name: "{group}\Play (skip launcher)"; Filename: "{app}\spyro_anb_recomp.exe"
+Name: "{group}\{#AppTitle}"; Filename: "{app}\spyro_anb_recomp.exe"
+Name: "{group}\Game files and repair"; Filename: "{app}\spyro_anb_recomp.exe"; Parameters: "/setup"
 Name: "{group}\Read me"; Filename: "{app}\README.txt"
-Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\spyro_launcher.exe"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\spyro_anb_recomp.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\spyro_launcher.exe"; Description: "Open the launcher"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\spyro_anb_recomp.exe"; Description: "Start the game"; Flags: nowait postinstall skipifsilent
+
+[InstallDelete]
+; From versions with a separate launcher.
+Type: files; Name: "{app}\spyro_launcher.exe"
+Type: files; Name: "{group}\Play (skip launcher).lnk"
 
 [UninstallDelete]
 ; The copied game and what the programs write beside themselves. Saves are
@@ -58,6 +62,7 @@ Type: filesandordirs; Name: "{app}\game_files"
 Type: filesandordirs; Name: "{app}\lang"
 Type: files; Name: "{app}\spyro.ini"
 Type: files; Name: "{app}\mkb.ini"
+Type: files; Name: "{app}\controller.ini"
 Type: files; Name: "{app}\spyro.log"
 Type: files; Name: "{app}\xbox_kernel.log"
 Type: files; Name: "{app}\crash.txt"
@@ -78,7 +83,7 @@ begin
     True, False);
   SourcePage.Add('From a folder with the game''s files, or the disc in a drive that can read it');
   SourcePage.Add('From an Xbox disc image (.iso, full or trimmed)');
-  SourcePage.Add('Later, from the launcher (or keep the game files already installed)');
+  SourcePage.Add('Later, when the game first starts (or keep the game files already installed)');
   SourcePage.SelectedValueIndex := 0;
 
   FolderPage := CreateInputDirPage(SourcePage.ID,
@@ -154,8 +159,7 @@ begin
   if Copy(Src, Length(Src), 1) = '\' then
     Src := Src + '\';
   WizardForm.StatusLabel.Caption := 'Copying the game files from your copy of the game...';
-  if not Exec(ExpandConstant('{app}\spyro_launcher.exe'), '/import "' + Src + '"', ExpandConstant('{app}'),
+  if not Exec(ExpandConstant('{app}\spyro_anb_recomp.exe'), '/import "' + Src + '"', ExpandConstant('{app}'),
               SW_SHOW, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    MsgBox('The game files were not installed. You can install them later with "Install game files..." ' +
-           'in the launcher.', mbInformation, MB_OK);
+    MsgBox('The game files were not installed. The game asks for them when you start it.', mbInformation, MB_OK);
 end;

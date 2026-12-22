@@ -24,6 +24,7 @@
 #include <string.h>
 #include "kernel/nv2a_backend.h"
 #include "settings.h"
+#include "setup.h"
 #include "menu.h"
 #include "perf.h"
 #include "prompts.h"
@@ -731,6 +732,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         leave_exclusive();
         ShowWindow(h, SW_HIDE);
         xbox_FileWritesSettle(1500, 8000);
+        setup_relaunch();
         ExitProcess(0);
     case WM_SIZE:
         s_resize = 1;

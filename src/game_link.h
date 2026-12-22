@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /* What the port asks of the running game: saving, skipping cutscenes, and more
  * places to save at and to come back to.
  * The addresses are the US Xbox version's; the names in the comments are the

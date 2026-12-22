@@ -15,8 +15,6 @@
  *
  * Customize this file for your game:
  *   - Set YOUR_GAME_ENTRY_POINT to the XBE entry point address
- *   - Set YOUR_GAME_XBE_PATH to where the XBE file lives
- *   - Set YOUR_GAME_DIR to the game data directory
  *   - Add any CRT global pre-initialization your game needs
  *   - Customize the VEH handler for game-specific crash diagnosis
  *
@@ -43,6 +41,7 @@
 
 #include "text_pc.h"
 #include "settings.h"
+#include "setup.h"
 #include "version.h"
 
 /*
@@ -87,8 +86,6 @@ extern ptrdiff_t g_xbox_mem_offset;
  * Run: py -3 -m tools.xbe_parser game/default.xbe
  */
 #define YOUR_GAME_ENTRY_POINT   0x002691EC  /* XBE entry point VA */
-#define YOUR_GAME_XBE_PATH      "H:/spyro-xbox/game_files/default.xbe"
-#define YOUR_GAME_DIR            "H:/spyro-xbox/game_files"
 
 /* ── Forward declarations ──────────────────────────────────── */
 
@@ -356,7 +353,7 @@ static int has_xbe(const char *dir)
 }
 
 /* Where the player's copy of the game is: RECOMP_GAME_DIR, else the
- * game_files folder Setup fills beside the .exe, else the development tree. */
+ * game_files folder beside the .exe. */
 static int find_game_dir(char *out, size_t cap)
 {
     const char *e = getenv("RECOMP_GAME_DIR");
@@ -365,9 +362,6 @@ static int find_game_dir(char *out, size_t cap)
         return has_xbe(out);
     }
     snprintf(out, cap, "%s\\game_files", s_exe_dir);
-    if (has_xbe(out))
-        return 1;
-    snprintf(out, cap, "%s", YOUR_GAME_DIR);
     return has_xbe(out);
 }
 
@@ -468,6 +462,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 {
     void *xbe_data = NULL;
     size_t xbe_size = 0;
+    int code;
 
     (void)hInstance;
     (void)hPrevInstance;
@@ -482,7 +477,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("=== Spyro A New Beginning - Static Recompilation ===\n");
     /* spyro.ini beside the .exe. The input layer reads its switch from the
      * environment, so the setting goes there unless a test run already set it. */
+    setup_begin();
     exe_dir_init();
+    /* Asks for the game's files when they are not there. */
+    if (!setup_run(find_game_dir(s_game_dir, sizeof s_game_dir) ? s_game_dir : NULL, &code))
+        return code;
     /* Real pixels: without this Windows draws the window smaller and stretches
      * it on a display set to more than 100%, which blurs the whole picture. */
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -558,16 +557,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Step 1: Load XBE */
     if (!find_game_dir(s_game_dir, sizeof s_game_dir)) {
-        MessageBoxA(NULL, "The game files were not found.\n\n"
-                    "Run Setup again to install them from your copy of the game, or put the "
-                    "game's files in the game_files folder next to this program.",
-                    "The Legend of Spyro: A New Beginning", MB_ICONERROR);
         return 1;
     }
     /* lang/<LANG> holds read overlays (kernel_file.c). data_xb.rkv.ovl gives the text the port's PC
      * wording (text_pc.c: no Xbox console, no Dashboard), refreshed here for the chosen language and merged
      * with the European PS2 disc's finished translations when those were imported. The other files are
-     * the dubbed audio of the _60 movies from that disc (the launcher's import, or tools/ps2_dubs.py). */
+     * the dubbed audio of the _60 movies from that disc (dubs.c, or tools/ps2_dubs.py). */
     if (!getenv("RECOMP_READ_OVERLAY") && s_language >= 1) {
         static const char *const code[LANGUAGE_COUNT] = { NULL, "EN", "FR", "ES", "DE", "IT", "NL" };
         char dir[MAX_PATH];

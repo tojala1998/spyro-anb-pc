@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
 /* See game_link.h. */
 #include <windows.h>
 #include <stdio.h>

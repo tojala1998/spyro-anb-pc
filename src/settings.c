@@ -158,6 +158,57 @@ static const char DEFAULT_MKB[] =
     "Start = Esc\r\n"
     "Back = Tab\r\n";
 
+/* The PlayStation controller layout, read by the runtime (hid_sony.c). */
+static const char DEFAULT_PAD[] =
+    "; The Legend of Spyro: A New Beginning -- PlayStation controller layout\r\n"
+    "; For a DualSense, DualSense Edge or DualShock 4 over USB or Bluetooth.\r\n"
+    "; Delete this file to get the defaults back. Changes apply about two seconds\r\n"
+    "; after you save, even while the game is running.\r\n"
+    ";\r\n"
+    "; Each line is a button on the controller = the button the game should see.\r\n"
+    "; Several, separated by commas, press together. None turns a button off.\r\n"
+    "; The game can see: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3,\r\n"
+    "; Up, Down, Left, Right, Options, Create.\r\n"
+    "\r\n"
+    "[DualSense Edge]\r\n"
+    "; The buttons on the back. As set, you can jump and attack without taking\r\n"
+    "; your thumb off the camera stick.\r\n"
+    "BackLeft = Cross\r\n"
+    "BackRight = Circle\r\n"
+    "; The Fn buttons under the sticks. The controller itself uses them for\r\n"
+    "; switching profiles and volume.\r\n"
+    "FnLeft = None\r\n"
+    "FnRight = None\r\n"
+    "\r\n"
+    "[Buttons]\r\n"
+    "; Jump, glide; confirm in menus.\r\n"
+    "Cross = Cross\r\n"
+    "; Melee attack; back in menus.\r\n"
+    "Circle = Circle\r\n"
+    "; Breath (hold).\r\n"
+    "Square = Square\r\n"
+    "; Ranged breath shot.\r\n"
+    "Triangle = Triangle\r\n"
+    "; Fury.\r\n"
+    "L1 = L1\r\n"
+    "R1 = R1\r\n"
+    "; Strafe, slow down.\r\n"
+    "L2 = L2\r\n"
+    "; Charge, speed up.\r\n"
+    "R2 = R2\r\n"
+    "L3 = L3\r\n"
+    "R3 = R3\r\n"
+    "; Move in menus; select a breath element.\r\n"
+    "Up = Up\r\n"
+    "Right = Right\r\n"
+    "Down = Down\r\n"
+    "Left = Left\r\n"
+    "; Pause.\r\n"
+    "Options = Options\r\n"
+    "Create = Create\r\n"
+    "Touchpad = Create\r\n"
+    "Mute = None\r\n";
+
 static char s_path[MAX_PATH];
 static char s_mkb_path[MAX_PATH];
 
@@ -185,21 +236,23 @@ static int mkb_path(void)
     return s_mkb_path[0] || beside_exe(s_mkb_path, sizeof s_mkb_path, "mkb.ini");
 }
 
+/* Writes a file's defaults unless it is already there. */
+static void ensure_file(const char *path, const char *text, size_t n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f && (f = fopen(path, "wb")) != NULL)
+        fwrite(text, 1, n, f);
+    if (f)
+        fclose(f);
+}
+
 void settings_ensure_mkb(void)
 {
-    FILE *f;
-    if (!mkb_path())
-        return;
-    f = fopen(s_mkb_path, "rb");
-    if (f) {
-        fclose(f);
-        return;
-    }
-    f = fopen(s_mkb_path, "wb");
-    if (f) {
-        fwrite(DEFAULT_MKB, 1, sizeof DEFAULT_MKB - 1, f);
-        fclose(f);
-    }
+    char pad[MAX_PATH];
+    if (mkb_path())
+        ensure_file(s_mkb_path, DEFAULT_MKB, sizeof DEFAULT_MKB - 1);
+    if (beside_exe(pad, sizeof pad, "controller.ini"))
+        ensure_file(pad, DEFAULT_PAD, sizeof DEFAULT_PAD - 1);
 }
 
 static void trim(char **s)

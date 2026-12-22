@@ -7,6 +7,7 @@
 
 #include "recomp/gen/recomp_types.h"
 #include "extras.h"
+#include "fights.h"
 #include "game_link.h"
 #include "settings.h"
 
@@ -326,6 +327,8 @@ void game_send(void)
         snprintf(message, sizeof message, "%s", (const char *)XBOX_PTR(MEM32(argv + 4)));
         id = atoi((const char *)XBOX_PTR(MEM32(argv + 8)));
     }
+    if (fights_skip(message, id))
+        MEM32(g_esp + 4) = 2;           /* sent, but to nobody */
     sub_0021D380();
     for (i = 0; i < sizeof s_moments / sizeof *s_moments; i++) {
         const Moment *m = &s_moments[i];

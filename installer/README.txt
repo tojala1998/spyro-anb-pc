@@ -116,6 +116,10 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   Skip cutscenes with Start   on (1) or off (0)
   Extra checkpoints           more autosaves, and closer places to come back
                               to after dying, in every level on foot
+  Fight length                Original, Shorter (about half the enemies) or
+                              Short (about a third) in the big fights, so far
+                              in the swamp and the first ambush of Concurrent
+                              Skies. Counts from the next time a level loads
   Damage to Spyro             Normal (the original), a quarter, half, one and a
                               half times or double
   When you switch away        keep playing, go quiet, or pause

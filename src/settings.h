@@ -45,6 +45,9 @@ const char *settings_away_name(int what);
 /* What hits take from Spyro. The game's own is the first. */
 enum { DAMAGE_NORMAL, DAMAGE_QUARTER, DAMAGE_HALF, DAMAGE_MORE, DAMAGE_DOUBLE, DAMAGE_COUNT };
 const char *settings_damage_name(int damage);
+/* How many enemies the big fights have (fights.h). */
+enum { FIGHTS_ORIGINAL, FIGHTS_SHORTER, FIGHTS_SHORT, FIGHTS_COUNT };
+const char *settings_fights_name(int length);
 #define FIELD_OF_VIEW_MAX 40
 
 typedef struct {
@@ -67,6 +70,7 @@ typedef struct {
     int checkpoint_notes;   /* say so when one of the extra checkpoints is reached */
     int when_away;          /* AWAY_* */
     int damage;             /* DAMAGE_* */
+    int fight_length;       /* FIGHTS_* */
     int light_bar;          /* a PlayStation controller's shows the breath in use */
     int invert_camera_y;    /* pushing the right stick up looks the other way */
     int skip_cutscenes;     /* Start ends any cutscene */

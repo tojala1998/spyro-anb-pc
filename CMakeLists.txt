@@ -104,6 +104,7 @@ set(GAME_SOURCES
     src/game_link.c
     src/framerate.c
     src/extras.c
+    src/fights.c
     src/backup.c
     src/shot.c
     src/dev.c
@@ -128,13 +129,14 @@ set(GAME_SOURCES
 #   src/recomp/recomp_dispatch.h     - binary search dispatch table
 #   src/recomp/recomp_types.h        - register model, ICALL macros, MEM helpers
 
-# Generated functions that src/framerate.c stands in for. If one moves to
+# Generated functions that src/framerate.c and src/fights.c stand in for. If one moves to
 # another file the link fails, and this has to follow it.
 set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
 set_source_files_properties(${GEN}/recomp_0006.c PROPERTIES COMPILE_DEFINITIONS sub_00026030=gen_00026030)
+set_source_files_properties(${GEN}/recomp_0019.c PROPERTIES COMPILE_DEFINITIONS sub_000ED1D0=gen_000ED1D0)
 set_source_files_properties(${GEN}/recomp_0035.c PROPERTIES COMPILE_DEFINITIONS sub_00213440=gen_00213440)
 set_source_files_properties(${GEN}/recomp_0037.c PROPERTIES COMPILE_DEFINITIONS sub_0022A5D0=gen_0022A5D0)
-set_source_files_properties(${GEN}/recomp_0038.c PROPERTIES COMPILE_DEFINITIONS sub_00233FF0=gen_00233FF0)
+set_source_files_properties(${GEN}/recomp_0038.c PROPERTIES COMPILE_DEFINITIONS "sub_00233FF0=gen_00233FF0;sub_0023B950=gen_0023B950")
 set_source_files_properties(${GEN}/recomp_0045.c PROPERTIES COMPILE_DEFINITIONS sub_00279340=gen_00279340)
 
 set_source_files_properties(${GEN}/recomp_0006.c ${GEN}/recomp_0011.c ${GEN}/recomp_0022.c ${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/redirect.h)

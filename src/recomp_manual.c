@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stddef.h>   /* ptrdiff_t */
 
+#include "fights.h"
 #include "game_link.h"
 
 /* ── ICALL trace ring buffer ───────────────────────────────── */
@@ -109,6 +110,12 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_pause_shown;
     if (xbox_va == GAME_CAMERA_ADJUST)
         return game_camera_adjust;
+    if (xbox_va == GAME_SPAWNER_LOAD)
+        return game_spawner_load;
+    if (xbox_va == GAME_COUNTER_LOAD)
+        return game_counter_load;
+    if (xbox_va == GAME_DROPBOX_LOAD)
+        return game_dropbox_load;
     return (recomp_func_t)0;
 }
 

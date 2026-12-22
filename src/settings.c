@@ -35,6 +35,7 @@ SpyroSettings g_settings = {
 
 static const char *const AWAY_NAMES[AWAY_COUNT] = { "Play", "Mute", "Pause" };
 static const char *const DAMAGE_NAMES[DAMAGE_COUNT] = { "Normal", "Quarter", "Half", "More", "Double" };
+static const char *const FIGHTS_NAMES[FIGHTS_COUNT] = { "Original", "Shorter", "Short" };
 
 const char *settings_away_name(int what)
 {
@@ -44,6 +45,11 @@ const char *settings_away_name(int what)
 const char *settings_damage_name(int damage)
 {
     return DAMAGE_NAMES[damage >= 0 && damage < DAMAGE_COUNT ? damage : DAMAGE_NORMAL];
+}
+
+const char *settings_fights_name(int length)
+{
+    return FIGHTS_NAMES[length >= 0 && length < FIGHTS_COUNT ? length : FIGHTS_ORIGINAL];
 }
 
 static const char *const VSYNC_NAMES[VSYNC_COUNT] = { "Off", "On", "VRR", "Even" };
@@ -205,6 +211,9 @@ static const char DEFAULT_FILE[] =
     "; What hits take from Spyro: Normal, Quarter, Half, More (one and a half times)\r\n"
     "; or Double.\r\n"
     "Damage = Normal\r\n"
+    "; How many enemies the big fights have: Original, Shorter (about half) or Short\r\n"
+    "; (about a third). So far in the swamp and the first ambush of Concurrent Skies.\r\n"
+    "FightLength = Original\r\n"
     "; When you switch to another window: Play (the game goes on), Mute or Pause.\r\n"
     "WhenAway = Play\r\n"
     "; 1 = start at the title screen, without the company logo movies.\r\n"
@@ -486,6 +495,12 @@ static void apply(const char *k, const char *v)
         for (i = 0; i < DAMAGE_COUNT; i++)
             if (!_stricmp(v, DAMAGE_NAMES[i]))
                 g_settings.damage = i;
+    }
+    else if (!_stricmp(k, "FightLength")) {
+        int i;
+        for (i = 0; i < FIGHTS_COUNT; i++)
+            if (!_stricmp(v, FIGHTS_NAMES[i]))
+                g_settings.fight_length = i;
     }
     else if (!_stricmp(k, "InvertCameraY"))
         g_settings.invert_camera_y = n != 0;

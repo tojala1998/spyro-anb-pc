@@ -30,6 +30,26 @@ SpyroSettings g_settings = {
     .language       = LANGUAGE_AUTO,
 };
 
+static const char *const VSYNC_NAMES[VSYNC_COUNT] = { "Off", "On", "VRR", "Even" };
+
+const char *settings_vsync_name(int mode)
+{
+    return VSYNC_NAMES[mode >= 0 && mode < VSYNC_COUNT ? mode : VSYNC_OFF];
+}
+
+void settings_set_frame_rate(int rate)
+{
+    char t[16];
+    snprintf(t, sizeof t, "%d", rate);
+    g_settings.frame_rate = rate;
+    settings_set_str("FrameRate", !rate ? "Original" : rate < 0 ? "Unlimited" : t);
+}
+
+int settings_frame_rate_unlocked(void)
+{
+    return g_settings.frame_rate != 0 || g_settings.vsync == VSYNC_EVEN;
+}
+
 static const char *const DISPLAY_NAMES[DISPLAY_COUNT] = { "Windowed", "Borderless", "Exclusive" };
 
 const char *settings_display_name(int mode)
@@ -121,8 +141,12 @@ static const char DEFAULT_FILE[] =
     "; original), 720, 1080, 1440, 2160 (4K) or 2880. Above your monitor's own\r\n"
     "; resolution the picture is scaled down, which smooths jagged edges.\r\n"
     "RenderResolution = Auto\r\n"
-    "; 1 = wait for the monitor's refresh (no tearing, can add a little input lag).\r\n"
-    "VSync = 0\r\n"
+    "; How many frames per second: Original (59.94, the Xbox's), Unlimited or a\r\n"
+    "; number from 30 to 500.\r\n"
+    "FrameRate = Original\r\n"
+    "; Off, On (no tearing, can add a little input lag), VRR (for a G-Sync or FreeSync\r\n"
+    "; monitor) or Even (every frame stays on the monitor for equally long).\r\n"
+    "VSync = Off\r\n"
     "\r\n"
     "[Interface]\r\n"
     "; Performance numbers over the game, each with what the one before it shows:\r\n"
@@ -378,8 +402,21 @@ static void apply(const char *k, const char *v)
     }
     else if (!_stricmp(k, "Widescreen"))
         g_settings.widescreen = n != 0;
-    else if (!_stricmp(k, "VSync"))
-        g_settings.vsync = n != 0;
+    else if (!_stricmp(k, "FrameRate")) {
+        if (!_stricmp(v, "Original"))
+            g_settings.frame_rate = 0;
+        else if (!_stricmp(v, "Unlimited"))
+            g_settings.frame_rate = -1;
+        else if (n >= FRAME_RATE_MIN && n <= FRAME_RATE_MAX)
+            g_settings.frame_rate = n;
+    }
+    else if (!_stricmp(k, "VSync")) {
+        int i;
+        g_settings.vsync = n ? VSYNC_ON : VSYNC_OFF;    /* 0 and 1 are what older files have */
+        for (i = 0; i < VSYNC_COUNT; i++)
+            if (!_stricmp(v, VSYNC_NAMES[i]))
+                g_settings.vsync = i;
+    }
     else if (!_stricmp(k, "KeyboardMouse"))
         g_settings.keyboard_mouse = n != 0;
     else if (!_stricmp(k, "PerformanceOverlay")) {

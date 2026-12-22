@@ -38,18 +38,28 @@ The first time it starts, the game asks where your copy of the game is. Windows
   for Sony and Nintendo pads, or set under Button prompts).
 - **F1**, or **L3 + R3** on a controller, opens the settings over the game:
   display mode (windowed, borderless or exclusive), monitor, render resolution
-  (up to 5120x2880), VSync, button prompts,
+  (up to 5120x2880), frame rate, VSync, button prompts,
   the performance overlay, skipping cutscenes, extra checkpoints, inverting the camera, keyboard and mouse, and what every
   PlayStation button does. Those apply at once. Widescreen, language, skipping the logo movies, console region and the
   log need a restart, and say so; **Restart game** is in the same menu.
+- **Any frame rate:** the Xbox's 60, presets up to 240, your own number, or no
+  limit. The game keeps its speed. VSync can be off, on, **VRR** (stays inside a
+  G-Sync or FreeSync monitor's range) or **Even frames** (every frame is on
+  screen for the same number of refreshes). How fast it gets depends mostly on
+  the processor.
 - **F11** switches between a window and the fullscreen mode you used last.
 - **Save & Quit** in that menu saves with the game's own autosave and closes the
   game. The **PS button** opens the same question from anywhere, unless you gave
   it something else to do. Loading starts you at the last place the game
   autosaved, as it always has.
 - **Start skips any cutscene**, from three seconds in.
-- **More checkpoints** in the swamp and ice levels: five more autosaves, and dying
+- **More checkpoints** in every level on foot: a dozen more autosaves, and dying
   brings you back to the last big fight you won or puzzle you solved.
+- **Shorter loading:** a level loads in less than half the time.
+- **A Developer tab** in the F1 menu: go to any part of any level without
+  touching your save, god mode, endless magic and fury, game speed, every move
+  unlocked, and a checkpoint wherever you stand.
+- The pause menu no longer offers "Enable Autosave" once autosave is on.
 - The right stick's up and down can be inverted for the camera.
 - The performance overlay goes from an fps counter through frame times and a
   graph to a full view with processor, graphics card and memory use.
@@ -124,6 +134,8 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - the menu, quit prompt and overlay: `src/menu.cpp`, `src/menu.h`, `res/ui/menu.rcss`
 - the performance numbers: `src/perf.c`, `src/perf.h`
 - saving, checkpoints, cutscene skipping and the camera: `src/game_link.c`, `src/game_link.h`
+- frame rates: `src/framerate.c`, `src/kickoff.h`
+- the Developer tab and the pause menu: `src/dev.c`, `src/dev.h`
 
 `src/setup.c`, `src/import.c` and `src/dubs.c` come from the original port's
 launcher and are GPL-3.0 like the rest of it.

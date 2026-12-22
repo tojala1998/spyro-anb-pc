@@ -644,36 +644,6 @@ static int entry_index(const Rkv *r, const char *name)
     return -1;
 }
 
-static int cmp_u64(const void *a, const void *b)
-{
-    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
-    return x < y ? -1 : x > y;
-}
-
-/* The largest gap between entries of an archive: where nothing points. */
-static int largest_gap(const Rkv *r, uint64_t *at, uint64_t *size)
-{
-    uint64_t *e = (uint64_t *)malloc((size_t)r->n * 2 * sizeof *e);
-    uint32_t i;
-    if (!e)
-        return 0;
-    for (i = 0; i < r->n; i++) {
-        e[i * 2] = rd32(r->ent + i * 20 + 12);
-        e[i * 2 + 1] = rd32(r->ent + i * 20 + 8);
-    }
-    qsort(e, r->n, 2 * sizeof *e, cmp_u64);
-    *size = 0;
-    for (i = 0; i + 1 < r->n; i++) {
-        uint64_t end = e[i * 2] + e[i * 2 + 1];
-        if (e[(i + 1) * 2] > end && e[(i + 1) * 2] - end > *size) {
-            *size = e[(i + 1) * 2] - end;
-            *at = end;
-        }
-    }
-    free(e);
-    return *size > 0;
-}
-
 /* Writes <out>\<LANG>\data_xb.rkv.ovl for each language. 0 on an error,
  * with the message set. */
 static int import_text(Job *j)
@@ -683,7 +653,7 @@ static int import_text(Job *j)
     uint8_t *xe_t = NULL, *ee_t = NULL;
     uint32_t xe_n, ee_n;
     Lines xe = { 0 }, ee = { 0 };
-    uint64_t gap = 0, gap_size = 0;
+    uint64_t place;
     int l, ok = 0;
 
     swprintf(path, MAX_PATH, L"%ls\\data_xb.rkv", j->game);
@@ -698,11 +668,11 @@ static int import_text(Job *j)
     }
     xe_t = rkv_read(&xb, "translations.English.txt", &xe_n);
     ee_t = rkv_read(&eu, "translations.English.txt", &ee_n);
-    if (!xe_t || !ee_t || !lines_parse((char *)xe_t, xe_n, &xe) || !lines_parse((char *)ee_t, ee_n, &ee)
-        || !largest_gap(&xb, &gap, &gap_size)) {
+    if (!xe_t || !ee_t || !lines_parse((char *)xe_t, xe_n, &xe) || !lines_parse((char *)ee_t, ee_n, &ee)) {
         wcscpy(j->message, L"The game's text could not be read.");
         goto done;
     }
+    place = text_pc_place(xb.h, xb.ent, xb.n);
     for (l = 0; l < LANG_N; l++) {
         char name[64];
         uint8_t *xl_t, *el_t, rec[20];
@@ -722,7 +692,7 @@ static int import_text(Job *j)
         free(el_t);
         free(xl.l);
         free(el.l);
-        if (taken < 0 || o.n > gap_size) {
+        if (taken < 0) {
             free(o.b);
             swprintf(j->message, 512, L"The %hs text could not be merged.", LANG_FILE[l]);
             goto done;
@@ -730,7 +700,7 @@ static int import_text(Job *j)
         /* The table entry: name offset and flags kept; size, offset, CRC new. */
         memcpy(rec, xb.ent + idx * 20, 20);
         *(uint32_t *)(rec + 8) = (uint32_t)o.n;
-        *(uint32_t *)(rec + 12) = (uint32_t)gap;
+        *(uint32_t *)(rec + 12) = (uint32_t)place;
         *(uint32_t *)(rec + 16) = crc32_of(o.b, o.n);
         swprintf(path, MAX_PATH, L"%ls\\%hs\\data_xb.rkv.ovl", j->out, LANG_CODE[l]);
         h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -744,7 +714,7 @@ static int import_text(Job *j)
             memcpy(head + 12, &ent_off, 8);
             memcpy(head + 20, &len, 4);
             memcpy(head + 24, &zero, 4);
-            memcpy(head + 28, &gap, 8);
+            memcpy(head + 28, &place, 8);
             memcpy(head + 36, &size, 4);
             memcpy(head + 40, &zero, 4);
             ok = write_all(h, head, sizeof head) && write_all(h, rec, 20) && write_all(h, o.b, o.n);

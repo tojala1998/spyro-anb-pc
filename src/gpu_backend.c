@@ -2123,6 +2123,13 @@ static void dump_begin(void)
         s_dump = s_dump_log != NULL;
         return;
     }
+    {   /* asking for the file every frame takes milliseconds where there is no such drive */
+        static int on = -1;
+        if (on < 0)
+            on = getenv("RECOMP_GPU_DUMP") != NULL;
+        if (!on)
+            return;
+    }
     if (GetFileAttributesA("H:/spyro-xbox/logs/dump.now") == INVALID_FILE_ATTRIBUTES)
         return;
     s_dump_pre[0] = 0;
@@ -2770,6 +2777,148 @@ void gpu_quit(void)
     PostMessageW(s_hwnd, WM_CLOSE, 0, 0);
 }
 
+/* ---- the frame rate ---------------------------------------------------- */
+
+/* The refresh rate of the monitor the window is on. */
+static double refresh_rate(void)
+{
+    static DWORD at;
+    static double rate = 60;
+    MONITORINFOEXA mi;
+    DEVMODEA dm;
+
+    if (at && GetTickCount() - at < 1000)
+        return rate;
+    at = GetTickCount() | 1;
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&mi)
+        && EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+        rate = dm.dmDisplayFrequency;
+    return rate;
+}
+
+/* The game asks for no vsync while it loads: a load is mostly a chain of steps
+ * that each wait for the next frame. */
+static int s_loading, s_load_free;
+
+static void loading_check(void)
+{
+    extern ptrdiff_t g_xbox_mem_offset;
+    static int slow = -1;
+    static int64_t began;
+    static uint32_t frame;
+    const int was = s_loading;
+    LARGE_INTEGER pf;
+
+    if (slow < 0)
+        slow = getenv("RECOMP_SLOW_LOADS") != NULL;
+    s_loading = g_xbox_mem_offset && !*((volatile uint8_t *)g_xbox_mem_offset + 0x39F42C);
+    if (s_loading && !was) {
+        began = tm_now();
+        frame = s_frame;
+    } else if (!s_loading && was) {
+        QueryPerformanceFrequency(&pf);
+        fprintf(stderr, "[load] %.0f ms, %u frames\n", (double)(tm_now() - began) * 1000 / (double)pf.QuadPart, s_frame - frame);
+    }
+    s_load_free = s_loading && !slow;
+}
+
+static double chosen_rate(void)
+{
+    return !g_settings.frame_rate ? 60000.0 / 1001 : g_settings.frame_rate < 0 ? 0 : g_settings.frame_rate;
+}
+
+/* How many refreshes each frame stays on screen under VSync Even. */
+static int even_refreshes(void)
+{
+    const double want = chosen_rate();
+    const int n = want > 0 ? (int)(refresh_rate() / want + 0.5) : 1;
+    return n < 1 ? 1 : n > 4 ? 4 : n;
+}
+
+double gpu_frame_rate(void)
+{
+    const double r = refresh_rate(), want = chosen_rate(), vrr = r - r * r / 3600;  /* just inside its range */
+
+    switch (g_settings.vsync) {
+    case VSYNC_ON:   return want > 0 && want < r * 0.99 ? want : r;     /* 59.94 is 60 on a 60 Hz one */
+    case VSYNC_VRR:  return want > 0 && want < vrr ? want : vrr;
+    case VSYNC_EVEN: return r / even_refreshes();
+    default:         return want;
+    }
+}
+
+static void present(void)
+{
+    const int wait = s_load_free ? 0 : g_settings.vsync == VSYNC_EVEN ? even_refreshes() : g_settings.vsync == VSYNC_ON;
+    const int tear = !wait && s_tearing && !(s_exclusive && in_exclusive());
+
+    IDXGISwapChain1_Present(s_swap, (UINT)wait, tear ? DXGI_PRESENT_ALLOW_TEARING : 0);
+}
+
+/* Seconds from one frame to the next when all goes well, and whether it is the
+ * monitor that sees to it. 0 when frames come as fast as they can. */
+double gpu_beat(int *monitor)
+{
+    const double rate = gpu_frame_rate();
+
+    *monitor = g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= refresh_rate());
+    return rate > 0 ? 1 / rate : 0;
+}
+
+/* Set meanwhile: the game waits at its next KickOff (framerate.c). */
+volatile long g_frame_held;
+
+/* Holds the frame until its time has come. Returns how long that took. */
+static int64_t limit_frames(void)
+{
+    static LARGE_INTEGER pf, next;
+    static HANDLE timer;
+    static double was;
+    const int64_t began = tm_now();
+    double rate = gpu_frame_rate();
+    LARGE_INTEGER n, due;
+    int64_t step;
+
+    if (!pf.QuadPart) {
+        QueryPerformanceFrequency(&pf);
+        timeBeginPeriod(1);
+        timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!timer)                             /* before Windows 10 1803 */
+            timer = CreateWaitableTimerExW(NULL, NULL, 0, TIMER_ALL_ACCESS);
+    }
+    if (s_load_free)
+        rate = 500;                             /* not without a limit: a few of its waits count frames */
+    else if (g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= refresh_rate()))
+        rate = 0;                               /* the monitor does the waiting */
+    if (rate != was)
+        next.QuadPart = 0;
+    was = rate;
+    if (rate <= 0)
+        return 0;
+    step = (int64_t)(pf.QuadPart / rate);
+    QueryPerformanceCounter(&n);
+    /* Behind already: start the schedule again from now, with no wait on top. */
+    if (!next.QuadPart || n.QuadPart - next.QuadPart > step)
+        next.QuadPart = n.QuadPart - step;
+    next.QuadPart += step;
+    g_frame_held = 1;
+    while (n.QuadPart < next.QuadPart) {        /* sleep to a millisecond before, and spin the rest */
+        const int64_t left = (next.QuadPart - n.QuadPart) * 10000000 / pf.QuadPart;
+        due.QuadPart = -(left - 10000);
+        if (left > 15000 && timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+            WaitForSingleObject(timer, INFINITE);
+        else
+            YieldProcessor();
+        QueryPerformanceCounter(&n);
+    }
+    g_frame_held = 0;
+    return tm_now() - began;
+}
+
 static void gpu_flip(void)
 {
     static LARGE_INTEGER freq, t0;
@@ -2777,7 +2926,7 @@ static void gpu_flip(void)
     static int64_t perf_end, perf_draw;         /* where the last frame left off */
     static uint32_t perf_st[5];
     const int64_t perf_t0 = tm_now();
-    int64_t perf_t1, perf_t2;
+    int64_t perf_t1, perf_t2, perf_t3, pace;
     float perf_gpu;
     LARGE_INTEGER now;
     RECT rc;
@@ -2840,37 +2989,18 @@ static void gpu_flip(void)
     perf_level(g_settings.overlay >= OVERLAY_FULL ? 2 : g_settings.overlay != OVERLAY_OFF);
     perf_gpu = gpu_timer_end();
     perf_t1 = tm_now();
-    { int64_t t_ = tm_now(); IDXGISwapChain1_Present(s_swap, g_settings.vsync ? 1 : 0, !g_settings.vsync && s_tearing && !(s_exclusive && in_exclusive()) ? DXGI_PRESENT_ALLOW_TEARING : 0); s_tm_present += tm_now() - t_; s_tm_pace -= tm_now(); }
-    perf_t2 = tm_now();
-
     /* The console's flip waits for vblank, and that wait is what paces the title: holding this thread
-     * holds the pushbuffer behind the flip. Sleep most of it and spin the rest. */
-    {
-        static LARGE_INTEGER pf, next;
-        LARGE_INTEGER n;
-        int64_t step;
-
-        if (!pf.QuadPart) {
-            QueryPerformanceFrequency(&pf);
-            timeBeginPeriod(1);
-        }
-        step = pf.QuadPart * 1001 / 60000;
-        QueryPerformanceCounter(&n);
-        /* Behind already: start the schedule again from now, with no wait on top. */
-        if (!next.QuadPart || n.QuadPart - next.QuadPart > step)
-            next.QuadPart = n.QuadPart - step;
-        next.QuadPart += step;
-        while (n.QuadPart < next.QuadPart) {
-            int64_t left_ms = (next.QuadPart - n.QuadPart) * 1000 / pf.QuadPart;
-            if (left_ms > 2)
-                Sleep((DWORD)(left_ms - 2));
-            else
-                YieldProcessor();
-            QueryPerformanceCounter(&n);
-        }
-    }
-
-    s_tm_pace += tm_now();
+     * holds the pushbuffer behind the flip. At the original rate the picture goes out as soon as it is
+     * drawn and the wait follows; faster, the wait comes first, so that the pictures go out evenly. */
+    loading_check();
+    pace = g_settings.frame_rate ? limit_frames() : 0;
+    perf_t2 = tm_now();
+    present();
+    s_tm_present += tm_now() - perf_t2;
+    perf_t3 = tm_now();
+    if (!g_settings.frame_rate)
+        pace = limit_frames();
+    s_tm_pace += pace;
     s_tm_flip_end = tm_now();
     if (g_settings.overlay != OVERLAY_OFF && perf_end) {
         const double ms = 1000.0 / (double)(freq.QuadPart ? freq.QuadPart : 10000000);
@@ -2879,8 +3009,8 @@ static void gpu_flip(void)
         f.total = (float)((double)(s_tm_flip_end - perf_end) * ms);
         f.game = (float)((double)(perf_t0 - perf_end) * ms - draw);
         f.draw = (float)(draw + (double)(perf_t1 - perf_t0) * ms);
-        f.present = (float)((double)(perf_t2 - perf_t1) * ms);
-        f.idle = (float)((double)(s_tm_flip_end - perf_t2) * ms);
+        f.present = (float)((double)(perf_t3 - perf_t2) * ms);
+        f.idle = (float)((double)pace * ms);
         f.gpu = perf_gpu;
         f.draws = s_st.draws - perf_st[0];
         f.tris = s_st.tris - perf_st[1];

@@ -28,6 +28,7 @@
 #include <RmlUi/Core.h>
 #include "RmlUi_Renderer_DX11.h"
 
+#include "dev.h"
 #include "game_link.h"
 #include "menu.h"
 #include "perf.h"
@@ -44,8 +45,8 @@ using Rml::CreateString;
 namespace {
 
 /* ---- the settings ------------------------------------------------------ */
-enum { TAB_DISPLAY, TAB_INTERFACE, TAB_GAME, TAB_CONTROLS, TAB_BUTTONS, TAB_QUIT, TAB_COUNT };
-const char *const TABS[TAB_COUNT] = { "Display", "Interface", "Game", "Controls", "Buttons", "Save &amp; Quit" };
+enum { TAB_DISPLAY, TAB_INTERFACE, TAB_GAME, TAB_CONTROLS, TAB_BUTTONS, TAB_DEV, TAB_QUIT, TAB_COUNT };
+const char *const TABS[TAB_COUNT] = { "Display", "Interface", "Game", "Controls", "Buttons", "Developer", "Save &amp; Quit" };
 
 /* LIVE applies as it is changed. RESTART does not until the next start.
  * MAYBE is for one nobody has been able to check. */
@@ -117,6 +118,35 @@ String monitor_text(int, int v)
     if (!gpu_monitor_size(v, &w, &h))
         return CreateString("Monitor %d", v);
     return CreateString(v ? "Monitor %d (%d × %d)" : "Monitor %d, main (%d × %d)", v, w, h);
+}
+
+/* The frame rates on offer. The last row is a number of the player's own. */
+const int RATES[] = { 0, 60, 75, 90, 100, 120, 144, 165, 240, -1 };
+const int RATE_CUSTOM = (int)(sizeof RATES / sizeof *RATES), RATE_COUNT = RATE_CUSTOM + 1;
+bool s_custom_rate;
+
+int rate_index(int rate)
+{
+    for (int i = 0; i < RATE_CUSTOM; i++)
+        if (RATES[i] == rate)
+            return i;
+    return -1;
+}
+
+int rate_get(int) { return s_custom_rate ? RATE_CUSTOM : rate_index(g_settings.frame_rate); }
+
+void rate_set(int, int v)
+{
+    s_custom_rate = v == RATE_CUSTOM;
+    if (!s_custom_rate)
+        settings_set_frame_rate(RATES[v]);
+    else if (g_settings.frame_rate <= 0)
+        settings_set_frame_rate(60);
+}
+
+String rate_text(int, int v)
+{
+    return v == RATE_CUSTOM ? "Custom" : !RATES[v] ? "Original" : RATES[v] < 0 ? "Unlimited" : CreateString("%d", RATES[v]);
 }
 
 int resolution_get(int)
@@ -218,6 +248,12 @@ enum { THEN_QUIT, THEN_RESTART, THEN_FILES, THEN_DUBS };
 
 Rml::Vector<Item> s_items;
 
+/* The Developer tab's choices. */
+const float SPEEDS[] = { 0.1f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+const int NSPEEDS = (int)(sizeof SPEEDS / sizeof *SPEEDS);
+int s_dev_level, s_dev_section;
+bool s_close;                       /* the menu is to close once this has worked */
+
 void add_items()
 {
     auto flag = [](int tab, const char *label, const char *help, When when, int (*get)(int), void (*set)(int, int)) {
@@ -260,8 +296,32 @@ void add_items()
         "How many pixels the game is drawn with. Auto matches your monitor. Above that, the picture is scaled down to fit, "
         "which smooths jagged edges but needs a faster graphics card. The sizes follow the Widescreen setting.",
         LIVE, SETTINGS_RESOLUTIONS, resolution_get, resolution_set, resolution_text, 0, PICK });
-    flag(TAB_DISPLAY, "VSync", "Waits for the monitor, so the picture never tears. Can add a little input lag.", LIVE,
-         [](int) { return g_settings.vsync; }, [](int, int v) { save_flag(&g_settings.vsync, "VSync", v); });
+    s_custom_rate = rate_index(g_settings.frame_rate) < 0;
+    s_items.push_back({ TAB_DISPLAY, "Frame rate",
+        "How many frames per second the game runs at. Original is the Xbox's 60. Higher is smoother and answers faster, and "
+        "needs a faster PC. If something in the game moves too fast or too slow, go back to Original.",
+        LIVE, RATE_COUNT, rate_get, rate_set, rate_text, 0, PICK });
+    s_items.push_back({ TAB_DISPLAY, "Custom frame rate", "Hold left or right to move faster.",
+        LIVE, FRAME_RATE_MAX - FRAME_RATE_MIN + 1,
+        [](int) { return Rml::Math::Max(g_settings.frame_rate, FRAME_RATE_MIN) - FRAME_RATE_MIN; },
+        [](int, int v) { settings_set_frame_rate(v + FRAME_RATE_MIN); },
+        [](int, int v) { return CreateString("%d", v + FRAME_RATE_MIN); }, 0, SLIDER, [] { return s_custom_rate; } });
+    s_items.push_back({ TAB_DISPLAY, "VSync", "How the game's frames and the monitor's refreshes go together.",
+        LIVE, VSYNC_COUNT, [](int) { return g_settings.vsync; },
+        [](int, int v) { g_settings.vsync = v; settings_set_str("VSync", settings_vsync_name(v)); },
+        [](int, int v) {
+            static const char *const T[VSYNC_COUNT] = { "Off", "On", "VRR", "Even frames" };
+            return String(T[v]);
+        }, 0, CHOICE, nullptr,
+        [](int v) {
+            static const char *const T[VSYNC_COUNT] = {
+                "The least input lag. The picture can tear.",
+                "Never tears. Can add a little input lag.",
+                "For a G-Sync or FreeSync monitor: it follows the game. Keeps just under its top speed.",
+                "Never tears, and every frame stays up equally long. Rounds the frame rate to fit the monitor.",
+            };
+            return T[v];
+        } });
     s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own 16:9 mode, or the original 4:3 picture.", RESTART, 2,
         [](int) { return g_settings.widescreen; }, [](int, int v) { save_flag(&g_settings.widescreen, "Widescreen", v); },
         [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, CHOICE });
@@ -301,7 +361,7 @@ void add_items()
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
     flag(TAB_GAME, "Extra checkpoints",
-         "More autosaves in the swamp and ice levels, and dying brings you back to where you last won a big fight or solved a "
+         "More autosaves in every level on foot, and dying brings you back to where you last won a big fight or solved a "
          "puzzle. Off leaves only the game's own.", LIVE,
          [](int) { return g_settings.extra_checkpoints; },
          [](int, int v) { save_flag(&g_settings.extra_checkpoints, "ExtraCheckpoints", v); });
@@ -368,6 +428,45 @@ void add_items()
         }
     s_items.push_back({ TAB_BUTTONS, "Reset all buttons", "Puts every button back to the port's own layout.", LIVE, 0,
         nullptr, buttons_reset, nullptr, 0, ACTION });
+
+    s_items.push_back({ TAB_DEV, "Level", "The level that Go to level takes you to.",
+        LIVE, dev_level_count(), [](int) { return s_dev_level; },
+        [](int, int v) {
+            s_dev_level = v;
+            s_dev_section = 0;
+            for (Item &it : s_items)
+                if (it.tab == TAB_DEV && it.label == "Section")
+                    it.count = dev_section_count(v);
+        },
+        [](int, int v) { return String(dev_level_name(v)); }, 0, PICK });
+    s_items.push_back({ TAB_DEV, "Section", "How far into the level: each is a place the game itself can start from. The later ones may start past a fight or a door that you would have come through.",
+        LIVE, dev_section_count(0), [](int) { return s_dev_section; }, [](int, int v) { s_dev_section = v; },
+        [](int, int v) { return CreateString("%d", v + 1); }, 0, PICK });
+    s_items.push_back({ TAB_DEV, "Go to level", "Starts the level above, with the moves you would have by then. Your save is safe: nothing is saved while you are there. Go back to my game returns you to it.",
+        LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_GO, s_dev_level, s_dev_section + 1); s_close = true; }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_DEV, "Go back to my game", "Leaves a level you went to from here, for the last place your own game saved.",
+        LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_BACK, 0, 0); }, nullptr, 0, ACTION });
+    auto cheat = [](const char *label, const char *help, int which) {
+        s_items.push_back({ TAB_DEV, label, help, LIVE, 2, [](int i) { return g_dev_on[i]; }, [](int i, int v) { g_dev_on[i] = v; }, on_off, which, PICK });
+    };
+    cheat("God mode", "Nothing hurts Spyro. A fall still takes him back to the last checkpoint. Off again when the game closes.", DEV_GOD);
+    cheat("Endless magic", "Breath attacks cost nothing. Off again when the game closes.", DEV_MAGIC);
+    cheat("Endless fury", "The fury meter stays full. Off again when the game closes.", DEV_FURY);
+    s_items.push_back({ TAB_DEV, "Game speed", "How fast time goes by in the game. Music and voices keep their own speed, so cutscenes come apart.",
+        LIVE, NSPEEDS, [](int) {
+            for (int i = 0; i < NSPEEDS; i++)
+                if (SPEEDS[i] == g_dev_speed)
+                    return i;
+            return 0;
+        }, [](int, int v) { g_dev_speed = SPEEDS[v]; },
+        [](int, int v) { return CreateString("%.0f%%", SPEEDS[v] * 100); }, 0, PICK });
+    s_items.push_back({ TAB_DEV, "Fill health, magic and fury", "", LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_REFILL, 0, 0); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_DEV, "Unlock every move", "Every move, breath and fury, for all four elements. In your own game this is saved with the rest at the next autosave, and can't be taken back.",
+        LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_UNLOCK, 0, 0); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_DEV, "Set checkpoint here", "Dying brings Spyro back to where he stands now, until he touches another checkpoint.",
+        LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_HERE, 0, 0); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_DEV, "Return to checkpoint", "Takes Spyro back to the last checkpoint. Handy when he is stuck.",
+        LIVE, 0, nullptr, [](int, int) { dev_ask(DEV_RESPAWN, 0, 0); s_close = true; }, nullptr, 0, ACTION });
 
     s_items.push_back({ TAB_QUIT, "Save now",
         "Saves what the game's own autosave does: health, gems, upgrades and story progress. Loading it starts you at the last place the game autosaved, not where you are standing.", LIVE, 0,
@@ -649,16 +748,22 @@ struct Hover : Rml::EventListener {
 } s_hover;
 
 /* ---- the performance overlay ------------------------------------------- */
-const float LINE_60 = 1000.0f / 60.0f;
+/* How long a frame should take. */
+float frame_goal()
+{
+    const double rate = gpu_frame_rate();
+    return (float)(1000.0 / (rate > 0 ? rate : 60.0));
+}
 
-/* The graph's height in milliseconds: two frames' worth at 60, or four once a
- * tenth of them wouldn't fit. */
+/* The graph's height in milliseconds: two frames' worth, or four once a tenth of
+ * them wouldn't fit. */
 float graph_top(const float *ms, int n)
 {
+    const float goal = frame_goal();
     int slow = 0;
     for (int i = 0; i < n; i++)
-        slow += ms[i] > LINE_60 * 1.9f;
-    return slow * 10 > n ? LINE_60 * 4 : LINE_60 * 2;
+        slow += ms[i] > goal * 1.9f;
+    return slow * 10 > n ? goal * 4 : goal * 2;
 }
 
 struct Graph : Rml::Element {
@@ -667,18 +772,18 @@ struct Graph : Rml::Element {
     {
         float ms[PERF_HISTORY];
         const int n = perf_history(ms, PERF_HISTORY);
-        const float top = graph_top(ms, n);
+        const float top = graph_top(ms, n), goal = frame_goal();
         const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Content);
         const float w = size.x / PERF_HISTORY;
         Rml::Mesh mesh;
         for (int i = 0; i < n; i++) {
             const float h = size.y * Rml::Math::Min(ms[i] / top, 1.0f);
-            const Rml::ColourbPremultiplied c = ms[i] < LINE_60 * 1.15f ? Rml::ColourbPremultiplied(125, 214, 165, 255)
-                                              : ms[i] < LINE_60 * 2.1f  ? Rml::ColourbPremultiplied(255, 200, 87, 255)
+            const Rml::ColourbPremultiplied c = ms[i] < goal * 1.15f ? Rml::ColourbPremultiplied(125, 214, 165, 255)
+                                              : ms[i] < goal * 2.1f  ? Rml::ColourbPremultiplied(255, 200, 87, 255)
                                                                         : Rml::ColourbPremultiplied(255, 107, 107, 255);
             Rml::MeshUtilities::GenerateQuad(mesh, { size.x - (n - i) * w, size.y - h }, { w, h }, c);
         }
-        Rml::MeshUtilities::GenerateQuad(mesh, { 0, size.y * (1.0f - LINE_60 / top) },
+        Rml::MeshUtilities::GenerateQuad(mesh, { 0, size.y * (1.0f - goal / top) },
                                          { size.x, Rml::Math::Max(1.0f, size.y / 70.0f) }, Rml::ColourbPremultiplied(120, 120, 120, 120));
         if (Rml::RenderManager *rm = GetRenderManager())
             rm->MakeGeometry(std::move(mesh)).Render(GetAbsoluteOffset(Rml::BoxArea::Content));
@@ -748,7 +853,7 @@ void hud()
            + line("New shaders, 10 s", CreateString("%u", p.mean.shaders))
            + "<sub>Picture</sub>" + line("Drawn at", CreateString("%d × %d", g.draw_w, g.draw_h))
            + line("Shown at", CreateString("%d × %d", g.out_w, g.out_h))
-           + line("Mode", String(settings_display_name(g_settings.display_mode)) + (g_settings.vsync ? ", VSync" : ""))
+           + line("Mode", String(settings_display_name(g_settings.display_mode)) + (g_settings.vsync ? String(", VSync ") + settings_vsync_name(g_settings.vsync) : String()))
            + "<sub>Computer</sub>" + line("Processor", or_dash("%.0f%%", p.cpu_pct) + ", game " + or_dash("%.0f%%", p.cpu_game_pct))
            + line("Memory", CreateString("%.1f of %.0f GB, game %.1f", p.ram_used_mb / 1024, p.ram_total_mb / 1024, p.ram_game_mb / 1024))
            + "<sub>" + Rml::StringUtilities::EncodeRml(g.name) + "</sub>"
@@ -935,6 +1040,8 @@ void refresh()
             "You aren't in a level, so there is nothing to save." };
         t += String("<p class=\"restart\">") + T[s_now] + "</p>";
     }
+    if (it.tab == TAB_DEV && it.kind == ACTION && *dev_said())
+        t += String("<p class=\"restart\">") + dev_said() + "</p>";
     s_doc->GetElementById("side")->SetInnerRML(t);
     refresh_drop();
 
@@ -1141,6 +1248,7 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
     static SpyroSettings seen;
     static int cw, ch;
     static int refused;
+    static const char *said;
 
     if (s_items.empty()) {
         s_start = seen = g_settings;
@@ -1180,6 +1288,15 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
             s_rebuild = true;                           /* the window's rows come or go */
         seen = g_settings;
         s_refresh = true;
+    }
+    if (said != dev_said()) {
+        said = dev_said();
+        s_refresh = true;
+    }
+    if (s_close && !dev_busy()) {
+        s_close = false;
+        if (s_open && !*dev_said())
+            open_menu(false);
     }
     if (refused != gpu_exclusive_refused()) {
         refused = gpu_exclusive_refused();

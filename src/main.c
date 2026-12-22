@@ -620,6 +620,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             memcpy(table, table + e * 5, 4 * sizeof(uint32_t));
         }
     }
+    /* The loading screen fades at 3 per second, and the load waits for it. The copyright screen stays 4.5
+     * seconds with fades of 0.25, and longer if the saves are still being read; it goes with the logos. */
+    {
+        uint8_t *ram = (uint8_t *)g_xbox_mem_offset;
+        *(float *)(ram + 0x38ACC4u) = 8.0f;
+        if (g_settings.skip_intros) {
+            *(float *)(ram + 0x38B578u) = 0.05f;
+            *(float *)(ram + 0x38B574u) = 0.1f;
+        }
+    }
     if (getenv("RECOMP_SAVEDEV_WATCH"))
         CreateThread(NULL, 0, savedev_watch, NULL, 0, NULL);
     if (getenv("RECOMP_SAMPLE")) {

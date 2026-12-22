@@ -28,6 +28,16 @@ enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGH
 const char *settings_overlay_name(int level);
 const char *settings_corner_name(int corner);
 
+/* Off tears; On waits for the monitor; VRR is for G-Sync and FreeSync; Even
+ * shows every frame for the same whole number of the monitor's refreshes. */
+enum { VSYNC_OFF, VSYNC_ON, VSYNC_VRR, VSYNC_EVEN, VSYNC_COUNT };
+const char *settings_vsync_name(int mode);
+#define FRAME_RATE_MIN 30
+#define FRAME_RATE_MAX 500
+void settings_set_frame_rate(int rate);
+/* Whether the game may run at another rate than the original's. */
+int settings_frame_rate_unlocked(void);
+
 typedef struct {
     int display_mode;       /* DISPLAY_* */
     int last_full;          /* the fullscreen DISPLAY_* that F11 goes back to */
@@ -35,7 +45,8 @@ typedef struct {
     int window_width;       /* client area while windowed */
     int window_height;
     int render_height;      /* lines the game is drawn with; 0 = the monitor's */
-    int vsync;              /* wait for the display's refresh to present */
+    int frame_rate;         /* 0 the original's, -1 no limit, or frames per second */
+    int vsync;              /* VSYNC_* */
     int widescreen;         /* the game's own 16:9 mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */

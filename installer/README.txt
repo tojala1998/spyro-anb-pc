@@ -99,7 +99,11 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   Widescreen                  the game's own 16:9 mode (1) or 4:3 (0)
   Render resolution           how many pixels the game is drawn with; Auto
                               matches your monitor
-  VSync                       no tearing, slightly more input lag
+  Frame rate                  Original (60, the Xbox's), a preset, your own
+                              number, or no limit
+  VSync                       On: no tearing, slightly more input lag. VRR: for
+                              a G-Sync or FreeSync monitor. Even: every frame
+                              stays on screen for equally long
   Performance overlay         from an fps counter to a full view with a graph
   Skip cutscenes with Start   on (1) or off (0)
   Extra checkpoints           more autosaves, and closer places to come back

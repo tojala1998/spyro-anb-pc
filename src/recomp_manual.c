@@ -99,6 +99,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_send;
     if (xbox_va == GAME_RESPAWN)
         return game_respawn;
+    if (xbox_va == GAME_PAUSE_SHOWN)
+        return game_pause_shown;
     if (xbox_va == GAME_CAMERA_ADJUST)
         return game_camera_adjust;
     return (recomp_func_t)0;

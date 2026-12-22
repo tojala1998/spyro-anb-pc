@@ -40,6 +40,17 @@ void game_send(void);
 void game_spyro_update(void);
 void game_respawn(void);
 
+/* The pause menu coming up (dev.c). */
+#define GAME_PAUSE_SHOWN     0x00232F60u
+void game_pause_shown(void);
+
+/* Runs a line of the game's own script, of up to 63 characters. */
+void game_script(const char *line);
+/* Makes where Spyro stands the place to come back to after dying, and takes
+ * him back to that place. 0 when it can't be done now. */
+int game_checkpoint_here(void);
+int game_go_to_checkpoint(void);
+
 /* The camera following the right stick. */
 #define GAME_CAMERA_ADJUST   0x00036A60u    /* GameCamera2::PlayerAdjustUpdate */
 void game_camera_adjust(void);

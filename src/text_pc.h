@@ -2,6 +2,7 @@
 #ifndef TEXT_PC_H
 #define TEXT_PC_H
 
+#include <stdint.h>
 #include <wchar.h>
 
 /* Languages, in the order of the game's translations.<Language>.txt files. */
@@ -13,5 +14,9 @@ enum { TEXT_LANG_EN, TEXT_LANG_FR, TEXT_LANG_ES, TEXT_LANG_DE, TEXT_LANG_IT, TEX
  * only when something changes. `game_dir` holds data_xb.rkv. Returns 1 when
  * the overlay is up to date, 0 on an error (nothing is left half written). */
 int text_pc_refresh(const wchar_t *game_dir, const wchar_t *lang_dir, int lang);
+
+/* Where an overlay may put new text for an .rkv: past its end. `file` is its
+ * HANDLE, `ent` its table of n entries. */
+uint64_t text_pc_place(void *file, const uint8_t *ent, uint32_t n);
 
 #endif

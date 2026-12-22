@@ -17,7 +17,7 @@ typedef struct {
     float draw;                 /* turning the game's commands into Direct3D's */
     float game;                 /* waiting for the game to send them */
     float present;              /* handing the picture to Windows */
-    float idle;                 /* waiting for the next 60th of a second */
+    float idle;                 /* waiting for the next frame's time */
     float gpu;                  /* the graphics card's, a few frames late; < 0 unknown */
     uint32_t draws, tris, uploads, upload_bytes, shaders;
 } PerfFrame;

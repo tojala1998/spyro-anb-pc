@@ -208,24 +208,55 @@ typedef struct {
 } Moment;
 
 static const Moment s_moments[] = {
-    { "swamp_", "CutsceneBegin",      469, 2, "task 26 1" },  /* the end of the tutorial path; the
-                                                   flag is that the opening scene was seen */
-    { "swamp_", "FunctionOn",        1344, 4 },     /* past the ambush */
-    { "swamp_", "FunctionOn",         426, 6 },     /* into the gem hall */
-    { "ice_",   "FunctionOn",        1687, 2 },     /* the first courtyards are clear */
-    { "ice_",   "FunctionOn",         605, 6 },     /* the last arena */
-
-    { "swamp_", "CutsceneBegin",      472, 0 },     /* the first big fight won */
-    { "swamp_", "TeleportHeroToHere", 586, 0 },     /* the ambush won */
-    { "swamp_", "FunctionOn",        1036, 0 },     /* the growth fight won */
-    { "swamp_", "Enable",             313, 0 },     /* the two switches of the exit door */
-    { "swamp_", "TeleportHeroToHere", 581, 0 },     /* the pillar puzzle solved */
-    { "swamp_", "TeleportHeroToHere", 579, 0 },     /* the cave fight won */
-    { "swamp_", "Enable",            4331, 0 },     /* the second ambush won */
-    { "ice_",   "FunctionOff",       3967, 0 },     /* the bridge and its catapult */
-    { "ice_",   "Open",              4136, 0 },     /* the fort's commander */
-    { "ice_",   "Close",             3498, 0 },     /* the captains' yard */
-    { "ice_",   "Shatter",           3934, 0 },     /* the second siege tower */
+    /* swamp */
+    { "swamp_",  "CutsceneBegin",         469, 2, "task 26 1" },  /* the end of the tutorial path */
+    { "swamp_",  "FunctionOn",           1344, 4 },  /* past the ambush */
+    { "swamp_",  "FunctionOn",            426, 6 },  /* into the gem hall */
+    { "swamp_",  "TeleportHeroToHere",    586, 0 },  /* the ambush won */
+    { "swamp_",  "TeleportHeroToHere",    579, 0 },  /* the cave fight won */
+    { "swamp_",  "Enable",               4331, 0 },  /* the second ambush won */
+    { "swamp_",  "Enable",                313, 0 },  /* the two switches of the exit door */
+    { "swamp_",  "TeleportHeroToHere",    581, 0 },  /* the pillar puzzle solved */
+    { "swamp_",  "FunctionOn",           1036, 0 },  /* the growth fight won */
+    /* ice */
+    { "ice_",    "FunctionOn",           1687, 2 },  /* the first courtyards are clear */
+    { "ice_",    "FunctionOn",            605, 6 },  /* the last arena */
+    { "ice_",    "FunctionOff",          3967, 0 },  /* the bridge and its catapult */
+    { "ice_",    "Shatter",              3934, 0 },  /* the second siege tower */
+    { "ice_",    "functionoff",          2996, 0 },  /* a commander dead, the ice wall down */
+    { "ice_",    "enable",               4692, 0 },  /* the captains' yard won */
+    /* earth */
+    { "Earth_",  "FunctionOn",            118, 2 },  /* past the rubble */
+    { "Earth_",  "FunctionOn",            595, 3 },  /* the bridge */
+    { "Earth_",  "FunctionOn",            107, 5 },  /* past the frozen river */
+    { "Earth_",  "FunctionOff",          1034, 0 },  /* the first water wheel turns */
+    { "Earth_",  "FunctionOff",          1035, 0 },  /* the second water wheel turns */
+    { "Earth_",  "FunctionOff",          1036, 0 },  /* the third water wheel turns */
+    { "Earth_",  "FunctionOff",          2133, 0 },  /* four boulders rolled, the bamboo gate opens */
+    { "Earth_",  "FunctionOff",          4184, 0 },  /* the fight by the frozen river won */
+    { "Earth_",  "FunctionOff",          4181, 0 },  /* a totem broken, its door opens */
+    { "Earth_",  "FunctionOff",          4179, 0 },  /* the other totem, its door opens */
+    { "Earth_",  "FunctionOff",          1041, 0 },  /* the enemy before the last doors dead */
+    /* fire */
+    { "fire_",   "FunctionOn",            129, 2 },  /* above the beetle nest */
+    { "fire_",   "FunctionOn",            100, 4 },  /* into the mole cave */
+    { "fire_",   "TriggerChildren",       111, 5 },  /* past the fire wall */
+    { "fire_",   "FunctionOn",            542, 7 },  /* out of the slave camp */
+    { "fire_",   "FunctionOff",          1427, 0 },  /* the enemy leader on the beach dead, fire wall down */
+    { "fire_",   "FunctionOff",          1028, 0 },  /* the mole cave, its way out is clear */
+    { "fire_",   "enable",                315, 0 },  /* the commander before the boss door dead */
+    { "fire_",   "FunctionOff",          1661, 0 },  /* the commander in the caves dead, fire wall down */
+    /* elec */
+    { "elec_",   "FunctionOn",           3831, 2 },  /* past the first door */
+    { "elec_",   "TriggerChildren",       410, 0 },  /* the first door west opens */
+    { "elec_",   "Enable",                315, 0 },  /* the second portcullis beaten */
+    { "elec_",   "FunctionOn",           1142, 0 },  /* the door to section 03 opens */
+    { "elec_",   "FunctionOn",           2130, 0 },  /* door 1141 opens */
+    { "elec_",   "FunctionOff",          3482, 0 },  /* the first electric fences are off */
+    { "elec_",   "FunctionOff",           772, 0 },  /* the fence after section 04 is off */
+    { "elec_",   "FunctionOn",           1143, 0 },  /* the door to section 04 opens */
+    { "elec_",   "FunctionOff",          1791, 0 },  /* an electric wall is off */
+    { "elec_",   "FunctionOff",          1793, 0 },  /* another electric wall is off */
 };
 
 void sub_0021D380(void);                /* CmdSend */
@@ -237,12 +268,13 @@ void sub_00152130(void);                /* whether a scene has the camera */
 #define SPYRO_STATES    0x5Cu           /* his state machine's states... */
 #define SPYRO_STATE     0x60u           /* ...and the number of the one he is in */
 #define ON_GROUND       1u              /* what a state says of itself; 2 in the air, 0 hurt or dying */
-#define STILL_FRAMES    30
+#define STILL_TIME      0.5f            /* seconds */
+#define FRAME_TIME      0x0039F3C0u     /* seconds since the last frame */
 
-static struct { uint32_t cp; int due, still; float y; } s_mark;     /* asked for, not yet set */
+static struct { uint32_t cp; int due; float still, y; } s_mark;     /* asked for, not yet set */
 static struct { uint32_t cp; float pos[4], axes[12]; } s_back;      /* the last one set */
 
-static void run_script(const char *line)
+void game_script(const char *line)
 {
     const uint32_t esp = g_esp, eax = g_eax, text = (g_esp - 64) & ~3u;
     const int fp = g_fp_top;
@@ -257,19 +289,29 @@ static void run_script(const char *line)
     g_eax = eax;
 }
 
+/* How far into its level a section is. They are played in order, but for the
+ * forge's. */
+static int place(const char *level, int section)
+{
+    static const char forge[] = "145967238";
+    const char *at = section > 0 && section < 10 && !_stricmp(level, "fire_") ? strchr(forge, '0' + section) : NULL;
+
+    return at ? (int)(at - forge) + 1 : section;
+}
+
 /* Saves a section with the command the levels themselves use, unless the player
  * is already further on: some of these places can be walked into again. */
 static void autosave(const Moment *m)
 {
     char line[32];
 
-    if (m->save <= atoi((const char *)XBOX_PTR(SAVED_SECTION) + strlen(m->level)))
+    if (place(m->level, m->save) <= place(m->level, atoi((const char *)XBOX_PTR(SAVED_SECTION) + strlen(m->level))))
         return;
     if (m->first)
-        run_script(m->first);
+        game_script(m->first);
     snprintf(line, sizeof line, "autosave %s%02d", m->level, m->save);
     fprintf(stderr, "[game] %s\n", line);
-    run_script(line);
+    game_script(line);
 }
 
 void game_send(void)
@@ -309,6 +351,48 @@ static int on_ground(uint32_t self)
     return states && now < 15 && word(word(states + now * 4) + 0xC) == ON_GROUND;
 }
 
+void sub_0014D480(void);                /* a place for the state below to fill in */
+void sub_0016D750(void);                /* the states' change of state */
+#define STATES          0x58u           /* of Spyro */
+#define DYING           10u
+
+static volatile LONG s_return;
+
+int game_checkpoint_here(void)
+{
+    s_mark.cp = word(CHECKPOINT);
+    s_mark.still = STILL_TIME;
+    s_mark.due = s_mark.cp != 0;
+    return s_mark.due;
+}
+
+int game_go_to_checkpoint(void)
+{
+    s_return = word(CHECKPOINT) != 0;
+    return s_return;
+}
+
+/* The way back from dying, without the dying. */
+static void go_to_checkpoint(uint32_t self)
+{
+    const uint32_t esp = g_esp, eax = g_eax, at = (g_esp - 1024) & ~15u;
+    const int fp = g_fp_top;
+
+    g_esp = at;
+    g_ecx = at;
+    PUSH32(g_esp, 0x0014DD00u);
+    sub_0014D480();
+    g_esp = at;
+    PUSH32(g_esp, at);
+    PUSH32(g_esp, DYING);
+    PUSH32(g_esp, 0x0014DD00u);
+    g_ecx = self + STATES;
+    sub_0016D750();
+    g_esp = esp;
+    g_fp_top = fp;
+    g_eax = eax;
+}
+
 /* Every frame of Spyro's. A moment often comes with Spyro in the air, a scene
  * to watch or a jump to another place, so the spot is taken once he has stood
  * at one height for half a second with the player in control. */
@@ -319,6 +403,8 @@ void game_spyro_update(void)
     int busy;
 
     sub_0014DBE0();
+    if (InterlockedExchange(&s_return, 0))
+        go_to_checkpoint(self);
     if (!s_mark.due)
         return;
     if (word(CHECKPOINT) != s_mark.cp) {        /* touched another: that one is newer */
@@ -338,7 +424,8 @@ void game_spyro_update(void)
         s_mark.y = m ? MEMF(m + 0x34) : 0;
         return;
     }
-    if (++s_mark.still < STILL_FRAMES)
+    s_mark.still += MEMF(FRAME_TIME);
+    if (s_mark.still < STILL_TIME)
         return;
     s_mark.due = 0;
     s_back.cp = s_mark.cp;

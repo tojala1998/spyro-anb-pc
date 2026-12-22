@@ -102,6 +102,8 @@ set(GAME_SOURCES
     src/gpu_backend.c
     src/gpu_vsh.c
     src/game_link.c
+    src/framerate.c
+    src/dev.c
     src/perf.c
     src/settings.c
     src/prompts.c
@@ -122,6 +124,16 @@ set(GAME_SOURCES
 #   src/recomp/gen/recomp_funcs.h    - extern declarations for all recompiled functions
 #   src/recomp/recomp_dispatch.h     - binary search dispatch table
 #   src/recomp/recomp_types.h        - register model, ICALL macros, MEM helpers
+
+# Generated functions that src/framerate.c stands in for. If one moves to
+# another file the link fails, and this has to follow it.
+set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
+set_source_files_properties(${GEN}/recomp_0006.c PROPERTIES COMPILE_DEFINITIONS sub_00026030=gen_00026030)
+set_source_files_properties(${GEN}/recomp_0035.c PROPERTIES COMPILE_DEFINITIONS sub_00213440=gen_00213440)
+set_source_files_properties(${GEN}/recomp_0037.c PROPERTIES COMPILE_DEFINITIONS sub_0022A5D0=gen_0022A5D0)
+set_source_files_properties(${GEN}/recomp_0045.c PROPERTIES COMPILE_DEFINITIONS sub_00279340=gen_00279340)
+
+set_source_files_properties(${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/kickoff.h)
 
 add_executable(${PROJECT_NAME} WIN32
     ${GAME_SOURCES}
@@ -169,6 +181,8 @@ if(MSVC)
     )
     # The generated code files can be very large. Increase object file section limit.
     target_compile_options(${PROJECT_NAME} PRIVATE /bigobj)
+    # A .pdb beside the build, so that profiles and crash dumps name functions.
+    target_link_options(${PROJECT_NAME} PRIVATE /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
 endif()
 
 # ── Game-specific additions ─────────────────────────────────────

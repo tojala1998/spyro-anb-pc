@@ -30,6 +30,8 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
 - Keyboard and mouse, any XInput controller, or a DualSense / DualShock 4
   (USB or Bluetooth, read directly, no extra software). Keys can be changed in
   `mkb.ini`.
+- PlayStation controllers can be remapped in `controller.ini`, including the
+  DualSense Edge's back and Fn buttons. Changes apply while the game runs.
 - On-screen button prompts follow the device you used last, with Xbox,
   PlayStation or Nintendo Switch glyphs for controllers (picked automatically
   for Sony and Nintendo pads, or set under Button prompts).
@@ -69,11 +71,12 @@ Needs Visual Studio 2022 (C, x64 tools), CMake 3.20+, Python 3 with Capstone,
 and your own copy of the game.
 
 1. Clone the runtime branch beside this repository:
-   `git clone -b spyro-anb-1.0.0 https://github.com/Starkka15/xboxrecomp ../xboxrecomp`
+   `git clone -b spyro-anb-1.0.0 https://github.com/tojala1998/xboxrecomp ../xboxrecomp`
 2. Put the game's files in `game_files/` (with `default.xbe`).
 3. Generate the code from your XBE, from the xboxrecomp folder:
 
    ```
+   py -3 -m tools.xbe_parser <port>/game_files/default.xbe --json <port>/game_files/default_analysis.json
    py -3 -m tools.disasm   <port>/game_files/default.xbe --seed-functions <port>/tools/seeds.json --force
    py -3 -m tools.func_id  <port>/game_files/default.xbe
    py -3 -m tools.abi_analysis <port>/game_files/default.xbe

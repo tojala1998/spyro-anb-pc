@@ -22,6 +22,8 @@
 #include <stdint.h>
 #include <stddef.h>   /* ptrdiff_t */
 
+#include "game_link.h"
+
 /* ── ICALL trace ring buffer ───────────────────────────────── */
 
 /*
@@ -87,15 +89,10 @@ extern ptrdiff_t g_xbox_mem_offset;
  */
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
-    /*
-     * TODO: Add your overrides here. Examples:
-     *
-     * if (xbox_va == 0x00012345) return traced_sub_00012345;
-     * if (xbox_va == 0x00067890) return stub_00067890;
-     * if (xbox_va == 0x000ABCDE) return fixed_sub_000ABCDE;
-     */
-
-    (void)xbox_va;
+    if (xbox_va == GAME_MOVIE_UPDATE)
+        return game_movie_update;
+    if (xbox_va == GAME_CUTSCENE_UPDATE)
+        return game_cutscene_update;
     return (recomp_func_t)0;
 }
 

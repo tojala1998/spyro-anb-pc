@@ -60,17 +60,6 @@ static void monitor_size(HWND h, int *w, int *hh)
     }
 }
 
-/* The scale the game picks for RenderScale = 0 (gpu_backend.c). */
-static int auto_scale(HWND h, int wide)
-{
-    int w, hh, sw, sh, s;
-    monitor_size(h, &w, &hh);
-    sw = (wide ? w : w * 3 / 4 < hh ? w : hh * 4 / 3) + 639;
-    sh = hh + 479;
-    s = sw / 640 > sh / 480 ? sw / 640 : sh / 480;
-    return s < 1 ? 1 : s > SETTINGS_MAX_SCALE ? SETTINGS_MAX_SCALE : s;
-}
-
 static void add_item(HWND dlg, int id, const wchar_t *text, LPARAM data)
 {
     LRESULT i = SendDlgItemMessageW(dlg, id, CB_ADDSTRING, 0, (LPARAM)text);
@@ -96,17 +85,24 @@ static LPARAM selected_data(HWND dlg, int id)
 
 static void fill_scales(HWND dlg)
 {
-    int wide = IsDlgButtonChecked(dlg, IDC_WIDE) == BST_CHECKED, s;
+    int wide = IsDlgButtonChecked(dlg, IDC_WIDE) == BST_CHECKED, i, mw, mh, w, h, known = 0;
     LPARAM cur = SendDlgItemMessageW(dlg, IDC_SCALE, CB_GETCOUNT, 0, 0) > 0 ? selected_data(dlg, IDC_SCALE)
-                                                                           : g_settings.render_scale;
+                                                                           : g_settings.render_height;
     wchar_t t[80];
 
+    monitor_size(dlg, &mw, &mh);
     SendDlgItemMessageW(dlg, IDC_SCALE, CB_RESETCONTENT, 0, 0);
-    swprintf(t, 80, L"Auto (%dx for this monitor)", auto_scale(dlg, wide));
-    add_item(dlg, IDC_SCALE, t, 0);
-    for (s = 1; s <= SETTINGS_MAX_SCALE; s++) {
-        swprintf(t, 80, L"%dx \x2013 %d\x00D7%d%ls", s, 640 * s, 480 * s, s == 1 ? L" (original)" : L"");
-        add_item(dlg, IDC_SCALE, t, s);
+    for (i = 0; i < SETTINGS_RESOLUTIONS; i++) {
+        int height = g_render_heights[i];
+        settings_render_size(height, wide, mw, mh, &w, &h);
+        swprintf(t, 80, !height ? L"Auto (%d \x00D7 %d)" : height == 480 ? L"%d \x00D7 %d (original)" : L"%d \x00D7 %d", w, h);
+        add_item(dlg, IDC_SCALE, t, height);
+        known |= cur == height;
+    }
+    if (!known) {           /* one of the player's own, from spyro.ini */
+        settings_render_size((int)cur, wide, mw, mh, &w, &h);
+        swprintf(t, 80, L"%d \x00D7 %d", w, h);
+        add_item(dlg, IDC_SCALE, t, cur);
     }
     select_data(dlg, IDC_SCALE, cur);
 }
@@ -136,7 +132,7 @@ static void fill_sizes(HWND dlg, int cur_w, int cur_h)
 
 static void update_enabled(HWND dlg)
 {
-    BOOL windowed = selected_data(dlg, IDC_MODE) == 0;
+    BOOL windowed = selected_data(dlg, IDC_MODE) == DISPLAY_WINDOWED;
     wchar_t mkb[MAX_PATH];
     EnableWindow(GetDlgItem(dlg, IDC_WINSIZE), windowed);
     EnableWindow(GetDlgItem(dlg, IDC_SIZE_LBL), windowed);
@@ -170,13 +166,13 @@ static void show(HWND dlg, const SpyroSettings *s, const MouseSettings *m)
     CheckDlgButton(dlg, IDC_SKIP, s->skip_intros ? BST_CHECKED : BST_UNCHECKED);
     select_data(dlg, IDC_PROMPTS, s->button_prompts);
     select_data(dlg, IDC_LANG, s->language);
-    select_data(dlg, IDC_MODE, s->fullscreen);
+    select_data(dlg, IDC_MODE, s->display_mode);
     fill_sizes(dlg, s->window_width, s->window_height);
     CheckDlgButton(dlg, IDC_WIDE, s->widescreen ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_VSYNC, s->vsync ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_MKB, s->keyboard_mouse ? BST_CHECKED : BST_UNCHECKED);
     SendDlgItemMessageW(dlg, IDC_SCALE, CB_RESETCONTENT, 0, 0);
-    g_settings.render_scale = s->render_scale;
+    g_settings.render_height = s->render_height;
     fill_scales(dlg);
     update_enabled(dlg);
 }
@@ -186,12 +182,12 @@ static void save(HWND dlg)
     LPARAM size = selected_data(dlg, IDC_WINSIZE);
     SpyroSettings s = g_settings;
 
-    s.fullscreen = selected_data(dlg, IDC_MODE) != 0;
+    s.display_mode = (int)selected_data(dlg, IDC_MODE);
     if (size) {
         s.window_width = HIWORD(size);
         s.window_height = LOWORD(size);
     }
-    s.render_scale = (int)selected_data(dlg, IDC_SCALE);
+    s.render_height = (int)selected_data(dlg, IDC_SCALE);
     s.widescreen = IsDlgButtonChecked(dlg, IDC_WIDE) == BST_CHECKED;
     s.vsync = IsDlgButtonChecked(dlg, IDC_VSYNC) == BST_CHECKED;
     s.keyboard_mouse = IsDlgButtonChecked(dlg, IDC_MKB) == BST_CHECKED;
@@ -199,11 +195,14 @@ static void save(HWND dlg)
     s.language = (int)selected_data(dlg, IDC_LANG);
     s.button_prompts = (int)selected_data(dlg, IDC_PROMPTS);
 
-    settings_set_int("Fullscreen", s.fullscreen);
+    settings_set_str("DisplayMode", settings_display_name(s.display_mode));
     settings_set_int("WindowWidth", s.window_width);
     settings_set_int("WindowHeight", s.window_height);
     settings_set_int("Widescreen", s.widescreen);
-    settings_set_int("RenderScale", s.render_scale);
+    if (s.render_height)
+        settings_set_int("RenderResolution", s.render_height);
+    else
+        settings_set_str("RenderResolution", "Auto");
     settings_set_int("VSync", s.vsync);
     settings_set_int("KeyboardMouse", s.keyboard_mouse);
     settings_set_int("SkipIntros", s.skip_intros);
@@ -429,8 +428,9 @@ static INT_PTR CALLBACK dlg_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(dlg, WM_SETICON, ICON_BIG, (LPARAM)LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1)));
         SendMessageW(dlg, WM_SETICON, ICON_SMALL,
                      (LPARAM)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, 0));
-        add_item(dlg, IDC_MODE, L"Windowed", 0);
-        add_item(dlg, IDC_MODE, L"Fullscreen (borderless)", 1);
+        add_item(dlg, IDC_MODE, L"Windowed", DISPLAY_WINDOWED);
+        add_item(dlg, IDC_MODE, L"Borderless", DISPLAY_BORDERLESS);
+        add_item(dlg, IDC_MODE, L"Exclusive fullscreen", DISPLAY_EXCLUSIVE);
         add_item(dlg, IDC_PROMPTS, L"Auto (follows the controller)", PROMPTS_AUTO);
         add_item(dlg, IDC_PROMPTS, L"Xbox", PROMPTS_XBOX);
         add_item(dlg, IDC_PROMPTS, L"PlayStation", PROMPTS_PLAYSTATION);

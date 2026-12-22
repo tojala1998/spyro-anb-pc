@@ -5,8 +5,8 @@
  * register-combiner program a generated pixel shader. Guest memory holds no pixels in this mode,
  * so a texture that points at a render target samples that target.
  *
- * Everything runs on the NV2A poll thread. Window size, fullscreen, render scale and vsync come
- * from spyro.ini (settings.h); RECOMP_GPU_SCALE still overrides the scale.
+ * Everything runs on the NV2A poll thread. Display mode, render resolution and vsync come
+ * from spyro.ini (settings.h); RECOMP_GPU_SCALE still overrides the resolution.
  */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -25,6 +25,7 @@
 #include "kernel/nv2a_backend.h"
 #include "settings.h"
 #include "menu.h"
+#include "perf.h"
 #include "prompts.h"
 
 extern void xbox_FileWritesSettle(DWORD quiet_ms, DWORD max_ms);
@@ -50,9 +51,19 @@ static ID3D11Device *s_dev;
 static ID3D11DeviceContext *s_ctx;
 static IDXGISwapChain1 *s_swap;
 static ID3D11RenderTargetView *s_back_rtv;
-static int s_tearing, s_resize, s_fullscreen, s_bound;
+static int s_tearing, s_resize, s_bound;
+static int s_fullscreen;            /* the window covers its monitor */
+static int s_exclusive;             /* and should have it to itself */
+static int s_exclusive_fails;       /* tries in a row that Windows refused */
+static int s_redo_mode, s_redo_place;   /* asked for; done between frames */
 static RECT s_windowed;
-static uint32_t s_scale = 2;
+/* Texture pixels per surface pixel. They differ in 16:9: the game draws that
+ * squeezed into its 4:3 surfaces, so 2560x1440 is 640x480 times 4 and 3. */
+static float s_sx = 2, s_sy = 2;
+static uint32_t px_w(uint32_t w) { return (uint32_t)((float)w * s_sx + 0.999f); }
+static uint32_t px_h(uint32_t h) { return (uint32_t)((float)h * s_sy + 0.999f); }
+/* The prompt sheets are drawn at a whole multiple. */
+static uint32_t sheet_scale(void) { return (uint32_t)((s_sx > s_sy ? s_sx : s_sy) + 0.999f); }
 static int s_widescreen;    /* the game draws 16:9 squeezed into its 4:3 buffers */
 static uint32_t s_frame;
 
@@ -414,19 +425,26 @@ static ID3D11PixelShader *get_ps(const PsKey *k)
 }
 
 /* ---- window ---------------------------------------------------------- */
-/* Monitors are numbered from 0 in the order Windows lists them. */
+/* Monitor 0 is Windows' main display; the others follow in the order Windows
+ * lists them, which by itself can put the main one anywhere. */
 typedef struct { int want, n; HMONITOR find, found; } MonitorScan;
+
+static int is_main_monitor(HMONITOR m)
+{
+    MONITORINFO mi = { sizeof mi };
+    return GetMonitorInfoA(m, &mi) && (mi.dwFlags & MONITORINFOF_PRIMARY);
+}
 
 static BOOL CALLBACK scan_monitor(HMONITOR m, HDC dc, LPRECT r, LPARAM p)
 {
     MonitorScan *s = (MonitorScan *)p;
+    int i = is_main_monitor(m) ? 0 : ++s->n;
     (void)dc;
     (void)r;
-    if (s->n == s->want)
-        s->found = m;
     if (m == s->find)
-        s->want = s->n;
-    s->n++;
+        s->want = i;
+    else if (!s->find && i == s->want)
+        s->found = m;
     return TRUE;
 }
 
@@ -442,7 +460,7 @@ int gpu_monitor_count(void)
 {
     MonitorScan s = { -1, 0, NULL, NULL };
     EnumDisplayMonitors(NULL, NULL, scan_monitor, (LPARAM)&s);
-    return s.n;
+    return s.n + 1;                     /* s.n counts all but the main one */
 }
 
 int gpu_monitor_size(int monitor, int *w, int *h)
@@ -514,20 +532,83 @@ static void toggle_fullscreen(HWND h)
     s_fullscreen = !s_fullscreen;
 }
 
-void gpu_apply_fullscreen(void)
+/* The window changes between frames, not inside its own message handling. */
+void gpu_apply_display(void)
 {
-    if (s_hwnd && s_fullscreen != g_settings.fullscreen)
-        toggle_fullscreen(s_hwnd);
+    s_redo_mode = 1;
 }
 
 void gpu_apply_window(void)
+{
+    s_redo_place = 1;
+}
+
+int gpu_exclusive_refused(void)
+{
+    return g_settings.display_mode == DISPLAY_EXCLUSIVE && !s_exclusive;
+}
+
+static int in_exclusive(void)
+{
+    BOOL on = FALSE;
+    return s_swap && SUCCEEDED(IDXGISwapChain1_GetFullscreenState(s_swap, &on, NULL)) && on;
+}
+
+static void leave_exclusive(void)
+{
+    if (in_exclusive()) {
+        IDXGISwapChain1_SetFullscreenState(s_swap, FALSE, NULL);
+        s_resize = 1;
+    }
+}
+
+/* Takes the monitor over at the resolution and refresh rate it already has.
+ * Windows gives it back whenever the player switches away, so this runs again
+ * when the game is in front once more. Returns 1 when it changed. */
+static int enter_exclusive(void)
+{
+    static DWORD last;
+    MONITORINFOEXA mi;
+    DEVMODEA dm;
+    DXGI_MODE_DESC md;
+    HRESULT hr;
+
+    if (!s_exclusive || GetForegroundWindow() != s_hwnd || IsIconic(s_hwnd) || in_exclusive()
+        || GetTickCount() - last < 500)
+        return 0;
+    last = GetTickCount();
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    memset(&md, 0, sizeof md);
+    md.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&mi)
+        && EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) {
+        md.Width = dm.dmPelsWidth;
+        md.Height = dm.dmPelsHeight;
+        md.RefreshRate.Numerator = dm.dmDisplayFrequency;
+        md.RefreshRate.Denominator = 1;
+        IDXGISwapChain1_ResizeTarget(s_swap, &md);
+    }
+    hr = IDXGISwapChain1_SetFullscreenState(s_swap, TRUE, NULL);
+    if (FAILED(hr)) {
+        fprintf(stderr, "[gpu] exclusive refused: 0x%08lX\n", (unsigned long)hr);
+        if (++s_exclusive_fails >= 4)
+            s_exclusive = 0;            /* it stays borderless */
+        return 0;
+    }
+    s_exclusive_fails = 0;
+    fprintf(stderr, "[gpu] exclusive %lux%lu at %lu Hz\n", dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency);
+    return 1;
+}
+
+static void place_window(void)
 {
     RECT r = window_place();
     MONITORINFO mi = { sizeof mi };
     HMONITOR m = monitor_at(g_settings.monitor);
 
-    if (!s_hwnd)
-        return;
     if (s_fullscreen) {
         s_windowed = r;
         if (m && GetMonitorInfoA(m, &mi))
@@ -551,8 +632,65 @@ static void remember_window_size(HWND h)
     settings_set_int("WindowHeight", c.bottom);
 }
 
+static void update_display(void)
+{
+    int full = g_settings.display_mode != DISPLAY_WINDOWED;
+
+    if (!s_redo_mode && !s_redo_place)
+        return;
+    leave_exclusive();
+    if (full != s_fullscreen)
+        toggle_fullscreen(s_hwnd);
+    if (s_redo_place)
+        place_window();
+    s_exclusive = g_settings.display_mode == DISPLAY_EXCLUSIVE;
+    s_exclusive_fails = 0;
+    s_redo_mode = s_redo_place = 0;
+}
+
+/* The pointer goes away once the player picks up the controller and comes back
+ * when they move the mouse. Only over the picture: it is never held. */
+static int s_no_pointer;
+
+static void update_pointer(void)
+{
+    static POINT at;
+    static DWORD moved;
+    POINT p, c;
+    RECT r;
+    int hide = s_no_pointer;
+
+    if (!GetCursorPos(&p))
+        return;
+    if (hide) {
+        if (abs(p.x - at.x) > 4 || abs(p.y - at.y) > 4)     /* more than a knocked desk */
+            hide = 0;
+    } else {
+        if (p.x != at.x || p.y != at.y) {
+            at = p;
+            moved = GetTickCount();
+        }
+        if (xbox_InputPadInUse() && GetTickCount() - moved > 500)
+            hide = 1;
+    }
+    if (hide == s_no_pointer)
+        return;
+    s_no_pointer = hide;
+    if (!hide)
+        moved = GetTickCount();
+    else
+        menu_message(s_hwnd, WM_MOUSELEAVE, 0, 0);          /* nothing stays lit under it */
+    c = p;
+    ScreenToClient(s_hwnd, &c);
+    GetClientRect(s_hwnd, &r);
+    if (WindowFromPoint(p) == s_hwnd && PtInRect(&r, c))
+        SetCursor(hide || mkb_captured() ? NULL : LoadCursor(NULL, IDC_ARROW));
+}
+
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_MOUSEMOVE && s_no_pointer)
+        return 0;
     if (menu_message(h, m, w, l))
         return 0;
     switch (m) {
@@ -561,6 +699,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         /* Quit to desktop. Gone from the screen at once, but the process
          * waits for a save in progress to finish its writes. */
         remember_monitor(h);
+        leave_exclusive();
         ShowWindow(h, SW_HIDE);
         xbox_FileWritesSettle(1500, 8000);
         ExitProcess(0);
@@ -573,9 +712,16 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_SYSKEYDOWN:
         if (w == VK_RETURN) {
-            toggle_fullscreen(h);
-            g_settings.fullscreen = s_fullscreen;
-            settings_set_int("Fullscreen", s_fullscreen);
+            static int last_full = DISPLAY_BORDERLESS;
+            if (l & (1 << 30))          /* held down */
+                return 0;
+            if (g_settings.display_mode != DISPLAY_WINDOWED) {
+                last_full = g_settings.display_mode;
+                g_settings.display_mode = DISPLAY_WINDOWED;
+            } else
+                g_settings.display_mode = last_full;
+            settings_set_str("DisplayMode", settings_display_name(g_settings.display_mode));
+            gpu_apply_display();
             return 0;
         }
         break;
@@ -583,7 +729,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_SETCURSOR:
         /* The mouse turns the camera: no pointer over the picture while it is captured (F9 releases). */
-        if (LOWORD(l) == HTCLIENT && mkb_captured()) {
+        if (LOWORD(l) == HTCLIENT && (mkb_captured() || s_no_pointer)) {
             SetCursor(NULL);
             return TRUE;
         }
@@ -702,23 +848,17 @@ static ID3D11ShaderResourceView *white_view(int cube)
     return v;
 }
 
-/* RenderScale as a factor. Auto is enough to cover the monitor the window is
- * on: in 16:9 the game's 640 columns span the whole width. */
-int gpu_scale_for(int setting)
+/* The size a RenderResolution draws at, with the window where it is. */
+void gpu_render_size(int height, int *w, int *h)
 {
     MONITORINFO mi = { sizeof mi };
-    int w = 1920, h = 1080, sw, sh, s;
+    int mw = 1920, mh = 1080;
 
-    if (setting > 0)
-        return setting;
     if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
-        w = mi.rcMonitor.right - mi.rcMonitor.left;
-        h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        mw = mi.rcMonitor.right - mi.rcMonitor.left;
+        mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
     }
-    sw = (s_widescreen ? w : w * 3 / 4 < h ? w : h * 4 / 3) + 639;
-    sh = h + 479;
-    s = sw / 640 > sh / 480 ? sw / 640 : sh / 480;
-    return s < 1 ? 1 : s > SETTINGS_MAX_SCALE ? SETTINGS_MAX_SCALE : s;
+    settings_render_size(height, s_widescreen, mw, mh, w, h);
 }
 
 static void gpu_init(void)
@@ -747,12 +887,8 @@ static void gpu_init(void)
     ID3DBlob *b;
     const char *e = getenv("RECOMP_GPU_SCALE");
 
-    s_scale = (uint32_t)g_settings.render_scale;
     e = getenv("RECOMP_VIDEO_FLAGS");
     s_widescreen = e && (strtoul(e, NULL, 0) & 1);
-    e = getenv("RECOMP_GPU_SCALE");
-    if (e && atoi(e) > 0)
-        s_scale = (uint32_t)atoi(e);
 
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wnd_proc;
@@ -767,11 +903,19 @@ static void gpu_init(void)
     s_hwnd = CreateWindowExA(0, wc.lpszClassName, "The Legend of Spyro: A New Beginning",
                              WS_OVERLAPPEDWINDOW, r.left, r.top,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
-    if (g_settings.fullscreen)
+    if (g_settings.display_mode != DISPLAY_WINDOWED)
         toggle_fullscreen(s_hwnd);
+    s_exclusive = g_settings.display_mode == DISPLAY_EXCLUSIVE;
     ShowWindow(s_hwnd, SW_SHOWNORMAL);
-    if (!s_scale)
-        s_scale = (uint32_t)gpu_scale_for(0);
+    e = getenv("RECOMP_GPU_SCALE");
+    if (e && atoi(e) > 0)
+        s_sx = s_sy = (float)atoi(e);
+    else {
+        int w, h;
+        gpu_render_size(g_settings.render_height, &w, &h);
+        s_sx = (float)w / 640.0f;
+        s_sy = (float)h / 480.0f;
+    }
 
     CHECK(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                             &want, 1, D3D11_SDK_VERSION, &s_dev, NULL, &s_ctx));
@@ -840,7 +984,8 @@ static void gpu_init(void)
         DXGI_ADAPTER_DESC ad_desc;
         memset(&ad_desc, 0, sizeof ad_desc);
         IDXGIAdapter_GetDesc(ad, &ad_desc);
-        fprintf(stderr, "[gpu] D3D11 up on %ls, scale %u, tearing %d\n", ad_desc.Description, s_scale, s_tearing);
+        fprintf(stderr, "[gpu] D3D11 up on %ls, drawing %ux%u, tearing %d\n", ad_desc.Description,
+                px_w(640), px_h(480), s_tearing);
     }
 }
 
@@ -965,7 +1110,7 @@ static Target *get_rt(const Nv2aSurface *s)
     t->fmt = s->color_format;
     t->lw = s->width > old.lw ? s->width : old.lw;
     t->lh = s->height > old.lh ? s->height : old.lh;
-    make_color(t->lw * s_scale, t->lh * s_scale, &t->tex, &t->rtv, &t->srv);
+    make_color(px_w(t->lw), px_h(t->lh), &t->tex, &t->rtv, &t->srv);
     t->copy = NULL;
     t->copy_srv = NULL;
     fprintf(stderr, "[gpu] target %08X %ux%u pitch %u bpp %u\n", t->va, t->lw, t->lh, t->pitch, t->bpp);
@@ -974,7 +1119,7 @@ static Target *get_rt(const Nv2aSurface *s)
         ID3D11DeviceContext_ClearRenderTargetView(s_ctx, t->rtv, black);
     }
     if (old.tex) {
-        D3D11_BOX box = { 0, 0, 0, old.lw * s_scale, old.lh * s_scale, 1 };
+        D3D11_BOX box = { 0, 0, 0, px_w(old.lw), px_h(old.lh), 1 };
         ID3D11DeviceContext_CopySubresourceRegion(s_ctx, (ID3D11Resource *)t->tex, 0, 0, 0, 0,
                                                   (ID3D11Resource *)old.tex, 0, &box);
         if (s_cur_rt == t) {
@@ -993,13 +1138,13 @@ static Target *get_rt(const Nv2aSurface *s)
     return t;
 }
 
-/* The texture for a depth surface at the render scale, cleared. */
+/* The texture for a depth surface at the render resolution, cleared. */
 static void make_depth(Depth *z)
 {
     D3D11_TEXTURE2D_DESC d;
     memset(&d, 0, sizeof d);
-    d.Width = z->lw * s_scale;
-    d.Height = z->lh * s_scale;
+    d.Width = px_w(z->lw);
+    d.Height = px_h(z->lh);
     d.MipLevels = 1;
     d.ArraySize = 1;
     d.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -1057,8 +1202,8 @@ static void bind_targets(Target *rt, Depth *ds)
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &rt->rtv, ds ? ds->dsv : NULL);
     if (rt != s_cur_rt) {
         vp.TopLeftX = vp.TopLeftY = 0;
-        vp.Width = (float)(rt->lw * s_scale);
-        vp.Height = (float)(rt->lh * s_scale);
+        vp.Width = (float)px_w(rt->lw);
+        vp.Height = (float)px_h(rt->lh);
         vp.MinDepth = 0;
         vp.MaxDepth = 1;
         ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
@@ -1130,8 +1275,8 @@ static ID3D11ShaderResourceView *sheet_srv(uint32_t *px)
     if (!px)
         return NULL;
     memset(&d, 0, sizeof d);
-    d.Width = 256 * s_scale;
-    d.Height = 128 * s_scale;
+    d.Width = 256 * sheet_scale();
+    d.Height = 128 * sheet_scale();
     d.MipLevels = 1;
     d.ArraySize = 1;
     d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -1164,7 +1309,7 @@ static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
     }
     if (force == 1 || (force < 0 && mkb_enabled() && mkb_last_device_keyboard())) {
         if (!s_kb_buttons && s_buttons_orig)
-            s_kb_buttons = sheet_srv(prompts_build(s_buttons_orig, s_scale));
+            s_kb_buttons = sheet_srv(prompts_build(s_buttons_orig, sheet_scale()));
         return s_kb_buttons ? s_kb_buttons : e->srv;
     }
     style = force == 2 ? PROMPTS_PLAYSTATION : force == 3 ? PROMPTS_SWITCH : force == 0 ? PROMPTS_XBOX
@@ -1172,22 +1317,26 @@ static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
     if (style != PROMPTS_PLAYSTATION && style != PROMPTS_SWITCH)
         return e->srv;
     if (!s_style_buttons[style] && s_buttons_orig)
-        s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, s_scale, style));
+        s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, sheet_scale(), style));
     return s_style_buttons[style] ? s_style_buttons[style] : e->srv;
 }
 
-/* A new render scale while the game runs, between two frames. Surfaces keep
+/* A new render resolution while the game runs, between two frames. Surfaces keep
  * their pixels, resampled: the game draws some of them only once. */
-void gpu_apply_scale(void)
+void gpu_apply_resolution(void)
 {
-    uint32_t scale = (uint32_t)gpu_scale_for(g_settings.render_scale);
+    int w, h;
     D3D11_VIEWPORT vp = { 0, 0, 0, 0, 0, 1 };
     int i;
 
-    if (!s_dev || scale == s_scale)
+    if (!s_dev)
         return;
-    fprintf(stderr, "[gpu] scale %u -> %u\n", s_scale, scale);
-    s_scale = scale;
+    gpu_render_size(g_settings.render_height, &w, &h);
+    if (s_sx == (float)w / 640.0f && s_sy == (float)h / 480.0f)
+        return;
+    fprintf(stderr, "[gpu] drawing %ux%u -> %dx%d\n", px_w(640), px_h(480), w, h);
+    s_sx = (float)w / 640.0f;
+    s_sy = (float)h / 480.0f;
     unbind_srvs();
     ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
     ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -1202,9 +1351,9 @@ void gpu_apply_scale(void)
         if (!old.tex)
             continue;
         release_copy(t);
-        make_color(t->lw * s_scale, t->lh * s_scale, &t->tex, &t->rtv, &t->srv);
-        vp.Width = (float)(t->lw * s_scale);
-        vp.Height = (float)(t->lh * s_scale);
+        make_color(px_w(t->lw), px_h(t->lh), &t->tex, &t->rtv, &t->srv);
+        vp.Width = (float)px_w(t->lw);
+        vp.Height = (float)px_h(t->lh);
         ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &t->rtv, NULL);
         ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
         ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &old.srv);
@@ -2260,7 +2409,7 @@ static void gpu_draw_on(Target *rt, Depth *ds, const Nv2aBatch *b)
                 if (src == rt) {
                     /* Sampling the surface being drawn: read the pixels as they stand. */
                     if (!src->copy)
-                        make_color(src->lw * s_scale, src->lh * s_scale, &src->copy, NULL, &src->copy_srv);
+                        make_color(px_w(src->lw), px_h(src->lh), &src->copy, NULL, &src->copy_srv);
                     unbind_srvs();
                     ID3D11DeviceContext_CopyResource(s_ctx, (ID3D11Resource *)src->copy, (ID3D11Resource *)src->tex);
                     srv[st] = src->copy_srv;
@@ -2478,10 +2627,128 @@ static void gpu_clear(const Nv2aSurface *s, const Nv2aRenderState *rs, uint32_t 
     }
 }
 
+static void resize_back(void)
+{
+    s_resize = 0;
+    ID3D11RenderTargetView_Release(s_back_rtv);
+    s_back_rtv = NULL;
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+    s_cur_rt = NULL;
+    ID3D11DeviceContext_Flush(s_ctx);
+    CHECK(IDXGISwapChain1_ResizeBuffers(s_swap, 0, 0, 0, DXGI_FORMAT_UNKNOWN,
+                                        s_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
+    make_back_view();
+}
+
+/* ---- for the performance overlay ---------------------------------------- */
+/* The graphics card's time a frame, from timestamps it leaves at both ends. The
+ * answers come a few frames later, so there is a ring of them; one still
+ * unanswered when its turn comes round again is left alone for that frame. */
+#define NTIMERS 6
+static struct { ID3D11Query *clock, *from, *to; int out; } s_timer[NTIMERS];
+static unsigned s_timer_at;
+static int s_timing;            /* the frame being drawn has its first timestamp */
+
+static void gpu_timer_begin(void)
+{
+    const D3D11_QUERY_DESC clock = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 }, stamp = { D3D11_QUERY_TIMESTAMP, 0 };
+    unsigned i = s_timer_at % NTIMERS;
+
+    if (g_settings.overlay < OVERLAY_BREAKDOWN || s_timer[i].out)
+        return;
+    if (!s_timer[i].clock) {
+        if (FAILED(ID3D11Device_CreateQuery(s_dev, &clock, &s_timer[i].clock)))
+            return;
+        CHECK(ID3D11Device_CreateQuery(s_dev, &stamp, &s_timer[i].from));
+        CHECK(ID3D11Device_CreateQuery(s_dev, &stamp, &s_timer[i].to));
+    }
+    ID3D11DeviceContext_Begin(s_ctx, (ID3D11Asynchronous *)s_timer[i].clock);
+    ID3D11DeviceContext_End(s_ctx, (ID3D11Asynchronous *)s_timer[i].from);
+    s_timing = 1;
+}
+
+/* Ends this frame's timestamps and returns the newest answer, or -1. */
+static float gpu_timer_end(void)
+{
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT c;
+    UINT64 a, b;
+    float ms = -1.0f;
+    unsigned i;
+
+    if (s_timing) {
+        i = s_timer_at++ % NTIMERS;
+        ID3D11DeviceContext_End(s_ctx, (ID3D11Asynchronous *)s_timer[i].to);
+        ID3D11DeviceContext_End(s_ctx, (ID3D11Asynchronous *)s_timer[i].clock);
+        s_timer[i].out = 1;
+        s_timing = 0;
+    }
+    for (i = 0; i < NTIMERS; i++) {
+        unsigned k = (s_timer_at + i) % NTIMERS;        /* the oldest first */
+        const UINT how = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+        if (!s_timer[k].out)
+            continue;
+        if (ID3D11DeviceContext_GetData(s_ctx, (ID3D11Asynchronous *)s_timer[k].clock, &c, sizeof c, how) != S_OK
+            || ID3D11DeviceContext_GetData(s_ctx, (ID3D11Asynchronous *)s_timer[k].from, &a, sizeof a, how) != S_OK
+            || ID3D11DeviceContext_GetData(s_ctx, (ID3D11Asynchronous *)s_timer[k].to, &b, sizeof b, how) != S_OK)
+            break;
+        s_timer[k].out = 0;
+        if (!c.Disjoint && c.Frequency && b >= a)
+            ms = (float)((double)(b - a) * 1000.0 / (double)c.Frequency);
+    }
+    return ms;
+}
+
+void gpu_info(GpuInfo *out)
+{
+    static IDXGIAdapter3 *ad3;
+    static char name[128];
+    DXGI_QUERY_VIDEO_MEMORY_INFO v;
+    RECT rc;
+
+    if (!name[0]) {
+        IDXGIDevice *dd;
+        IDXGIAdapter *ad;
+        DXGI_ADAPTER_DESC d;
+        strcpy(name, "Graphics card");
+        if (SUCCEEDED(ID3D11Device_QueryInterface(s_dev, &IID_IDXGIDevice, (void **)&dd))) {
+            if (SUCCEEDED(IDXGIDevice_GetAdapter(dd, &ad))) {
+                if (SUCCEEDED(IDXGIAdapter_GetDesc(ad, &d)))
+                    WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, sizeof name, NULL, NULL);
+                if (FAILED(IDXGIAdapter_QueryInterface(ad, &IID_IDXGIAdapter3, (void **)&ad3)))
+                    ad3 = NULL;
+                IDXGIAdapter_Release(ad);
+            }
+            IDXGIDevice_Release(dd);
+        }
+    }
+    memset(out, 0, sizeof *out);
+    strcpy(out->name, name);
+    out->vram_mb = out->vram_budget_mb = -1;
+    if (ad3 && SUCCEEDED(IDXGIAdapter3_QueryVideoMemoryInfo(ad3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &v))) {
+        out->vram_mb = (float)(v.CurrentUsage >> 20);
+        out->vram_budget_mb = (float)(v.Budget >> 20);
+    }
+    GetClientRect(s_hwnd, &rc);
+    out->out_w = rc.right;
+    out->out_h = rc.bottom;
+    out->draw_w = (int)px_w(640);
+    out->draw_h = (int)px_h(480);
+}
+
+void gpu_quit(void)
+{
+    PostMessageW(s_hwnd, WM_CLOSE, 0, 0);
+}
+
 static void gpu_flip(void)
 {
     static LARGE_INTEGER freq, t0;
     static uint32_t frames;
+    static int64_t perf_end, perf_draw;         /* where the last frame left off */
+    static uint32_t perf_st[5];
+    const int64_t perf_t0 = tm_now();
+    int64_t perf_t1, perf_t2;
+    float perf_gpu;
     LARGE_INTEGER now;
     RECT rc;
     D3D11_VIEWPORT vp;
@@ -2491,17 +2758,12 @@ static void gpu_flip(void)
         gpu_init();
     if (s_tm_flip_end) s_tm_outside += tm_now() - s_tm_flip_end;
     pump();
-    if (s_resize) {
-        s_resize = 0;
-        ID3D11RenderTargetView_Release(s_back_rtv);
-        s_back_rtv = NULL;
-        ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
-        s_cur_rt = NULL;
-        ID3D11DeviceContext_Flush(s_ctx);
-        CHECK(IDXGISwapChain1_ResizeBuffers(s_swap, 0, 0, 0, DXGI_FORMAT_UNKNOWN,
-                                            s_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
-        make_back_view();
-    }
+    update_pointer();
+    update_display();
+    if (s_resize)
+        resize_back();
+    if (enter_exclusive())              /* the buffers have to be made again for it */
+        resize_back();
     luma_check();
     bloom_check();
     dump_end();
@@ -2545,7 +2807,11 @@ static void gpu_flip(void)
     }
     menu_frame(s_dev, s_back_rtv, rc.right, rc.bottom);
     dbg_shot();
-    { int64_t t_ = tm_now(); IDXGISwapChain1_Present(s_swap, g_settings.vsync ? 1 : 0, !g_settings.vsync && s_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0); s_tm_present += tm_now() - t_; s_tm_pace -= tm_now(); }
+    perf_level(g_settings.overlay >= OVERLAY_FULL ? 2 : g_settings.overlay != OVERLAY_OFF);
+    perf_gpu = gpu_timer_end();
+    perf_t1 = tm_now();
+    { int64_t t_ = tm_now(); IDXGISwapChain1_Present(s_swap, g_settings.vsync ? 1 : 0, !g_settings.vsync && s_tearing && !(s_exclusive && in_exclusive()) ? DXGI_PRESENT_ALLOW_TEARING : 0); s_tm_present += tm_now() - t_; s_tm_pace -= tm_now(); }
+    perf_t2 = tm_now();
 
     /* The console's flip waits for vblank, and that wait is what paces the title: holding this thread
      * holds the pushbuffer behind the flip. Sleep most of it and spin the rest. */
@@ -2576,6 +2842,24 @@ static void gpu_flip(void)
 
     s_tm_pace += tm_now();
     s_tm_flip_end = tm_now();
+    if (g_settings.overlay != OVERLAY_OFF && perf_end) {
+        const double ms = 1000.0 / (double)(freq.QuadPart ? freq.QuadPart : 10000000);
+        const double draw = (double)(s_tm_draw - perf_draw) * ms;
+        PerfFrame f;
+        f.total = (float)((double)(s_tm_flip_end - perf_end) * ms);
+        f.game = (float)((double)(perf_t0 - perf_end) * ms - draw);
+        f.draw = (float)(draw + (double)(perf_t1 - perf_t0) * ms);
+        f.present = (float)((double)(perf_t2 - perf_t1) * ms);
+        f.idle = (float)((double)(s_tm_flip_end - perf_t2) * ms);
+        f.gpu = perf_gpu;
+        f.draws = s_st.draws - perf_st[0];
+        f.tris = s_st.tris - perf_st[1];
+        f.uploads = s_st.uploads - perf_st[2];
+        f.upload_bytes = s_st.bytes - perf_st[3];
+        f.shaders = s_st.shaders - perf_st[4];
+        perf_frame(&f);
+    }
+    perf_end = s_tm_flip_end;
     { /* DBG */ int i_; if (!(s_frame % 300)) { fprintf(stderr, "[gpt] frame %u present %08X:", s_frame, s_present ? s_present->va : 0);
       for (i_ = 0; i_ < s_nrt; i_++) { fprintf(stderr, " %08X=%ud/%ut", s_rts[i_].va, s_rts[i_].dbg_draws, s_rts[i_].dbg_tris); }
       fprintf(stderr, "\n"); }
@@ -2612,6 +2896,13 @@ static void gpu_flip(void)
         frames = 0;
         t0 = now;
     }
+    perf_draw = s_tm_draw;
+    perf_st[0] = s_st.draws;
+    perf_st[1] = s_st.tris;
+    perf_st[2] = s_st.uploads;
+    perf_st[3] = s_st.bytes;
+    perf_st[4] = s_st.shaders;
+    gpu_timer_begin();
 }
 
 static const Nv2aBackend s_backend = { gpu_clear, gpu_draw, gpu_flip, gpu_prepare_program };

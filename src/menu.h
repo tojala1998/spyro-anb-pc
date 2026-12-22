@@ -13,16 +13,26 @@ extern "C" {
 int menu_message(HWND h, UINT m, WPARAM w, LPARAM l);
 
 /* Once per frame, after the game's picture: reads the controller and, while
- * the menu is open, draws it to the window's back buffer. */
+ * the menu, the quit prompt or the performance overlay is up, draws them to the
+ * window's back buffer. */
 void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int height);
 
 /* What the menu asks of the renderer (gpu_backend.c). All apply at once. */
-int  gpu_scale_for(int setting);        /* RenderScale as a factor: 0 = what Auto picks */
-void gpu_apply_scale(void);
-void gpu_apply_fullscreen(void);
+void gpu_render_size(int height, int *w, int *h);   /* what a RenderResolution draws */
+void gpu_apply_resolution(void);
+void gpu_apply_display(void);           /* the display mode */
+int  gpu_exclusive_refused(void);       /* asked for, but Windows would not */
 void gpu_apply_window(void);            /* the size and the monitor */
 int  gpu_monitor_count(void);
 int  gpu_monitor_size(int monitor, int *w, int *h);
+void gpu_quit(void);                    /* closes the game, as its window's X does */
+
+typedef struct {
+    char name[128];                     /* the graphics card */
+    float vram_mb, vram_budget_mb;      /* the game's memory on it, and what Windows allows; < 0 unknown */
+    int draw_w, draw_h, out_w, out_h;   /* what the game is drawn at, and the window */
+} GpuInfo;
+void gpu_info(GpuInfo *out);
 
 #ifdef __cplusplus
 }

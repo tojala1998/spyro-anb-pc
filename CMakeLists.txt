@@ -101,6 +101,8 @@ set(GAME_SOURCES
     src/recomp_manual.c
     src/gpu_backend.c
     src/gpu_vsh.c
+    src/game_link.c
+    src/perf.c
     src/settings.c
     src/prompts.c
     src/text_pc.c
@@ -121,6 +123,10 @@ add_executable(${PROJECT_NAME} WIN32
     ${GAME_SOURCES}
     ${RECOMP_GEN_SOURCES}
 )
+
+# The .rc pulls these in by name, which the build can't see for itself.
+file(GLOB UI_FILES CONFIGURE_DEPENDS res/ui/*.ttf res/ui/*.rcss)
+set_source_files_properties(src/game.rc PROPERTIES OBJECT_DEPENDS "${UI_FILES}")
 
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
 target_link_libraries(${PROJECT_NAME} PRIVATE spyro_menu xboxrecomp)

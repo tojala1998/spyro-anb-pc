@@ -14,17 +14,58 @@
 #include "settings.h"
 
 SpyroSettings g_settings = {
-    .fullscreen     = 1,
+    .display_mode   = DISPLAY_BORDERLESS,
     .monitor        = 0,
     .window_width   = 1280,
     .window_height  = 720,
-    .render_scale   = 0,
+    .render_height  = 0,
     .vsync          = 0,
     .widescreen     = 1,
     .keyboard_mouse = 1,
+    .overlay_corner = CORNER_TOP_LEFT,
+    .skip_cutscenes = 1,
     .skip_intros    = 1,
     .language       = LANGUAGE_AUTO,
 };
+
+static const char *const DISPLAY_NAMES[DISPLAY_COUNT] = { "Windowed", "Borderless", "Exclusive" };
+
+const char *settings_display_name(int mode)
+{
+    return mode >= 0 && mode < DISPLAY_COUNT ? DISPLAY_NAMES[mode] : DISPLAY_NAMES[DISPLAY_BORDERLESS];
+}
+
+const int g_render_heights[SETTINGS_RESOLUTIONS] = { 0, 480, 720, 1080, 1440, 2160, 2880 };
+
+void settings_render_size(int height, int wide, int mon_w, int mon_h, int *w, int *h)
+{
+    if (height <= 0) {
+        height = wide ? mon_w * 9 / 16 : mon_w * 3 / 4;
+        if (height > mon_h)
+            height = mon_h;
+        if (height < 480)
+            height = 480;
+        if (height > 2880)
+            height = 2880;
+    }
+    *h = height;
+    /* 480 is the console's own 640x480, which it stretches over 16:9. */
+    *w = height == 480 ? 640 : wide ? height * 16 / 9 : height * 4 / 3;
+}
+
+static const char *const OVERLAY_NAMES[OVERLAY_COUNT] = { "Off", "FPS", "FrameTimes", "Graph", "Breakdown", "Full" };
+
+const char *settings_overlay_name(int level)
+{
+    return level >= 0 && level < OVERLAY_COUNT ? OVERLAY_NAMES[level] : OVERLAY_NAMES[0];
+}
+
+static const char *const CORNER_NAMES[CORNER_COUNT] = { "TopLeft", "TopRight", "BottomLeft", "BottomRight" };
+
+const char *settings_corner_name(int corner)
+{
+    return corner >= 0 && corner < CORNER_COUNT ? CORNER_NAMES[corner] : CORNER_NAMES[0];
+}
 
 static const char *const PROMPTS_NAMES[PROMPTS_COUNT] = { "Auto", "Xbox", "PlayStation", "Switch" };
 
@@ -61,9 +102,10 @@ static const char DEFAULT_FILE[] =
     "; Delete this file to get the defaults back.\r\n"
     "\r\n"
     "[Display]\r\n"
-    "; 1 = borderless fullscreen. Alt+Enter switches in game and is remembered.\r\n"
-    "Fullscreen = 1\r\n"
-    "; The monitor to open on, from 0 in the order Windows lists them. The game\r\n"
+    "; Windowed, Borderless (fullscreen, and quick to switch away from) or Exclusive\r\n"
+    "; (fullscreen, and the game has the monitor to itself). Alt+Enter switches.\r\n"
+    "DisplayMode = Borderless\r\n"
+    "; The monitor to open on: 0 is your main one, 1 and up the others. The game\r\n"
     "; writes the one it was on when you closed it.\r\n"
     "Monitor = 0\r\n"
     "; Window size in windowed mode. Remembered when you resize the window.\r\n"
@@ -71,12 +113,19 @@ static const char DEFAULT_FILE[] =
     "WindowHeight = 720\r\n"
     "; 1 = 16:9, the game's own widescreen mode. 0 = the original 4:3.\r\n"
     "Widescreen = 1\r\n"
-    "; Sharpness: the game draws at 640x480 times this (1-6). Higher costs more GPU.\r\n"
-    "; 0 = enough to cover your monitor (3 at 1080p, 4 at 1440p, 6 at 4K); anything\r\n"
-    "; above the screen's size is scaled down, which smooths jagged edges.\r\n"
-    "RenderScale = 0\r\n"
+    "; How many lines the game is drawn with: Auto (your monitor's), 480 (the\r\n"
+    "; original), 720, 1080, 1440, 2160 (4K) or 2880. Above your monitor's own\r\n"
+    "; resolution the picture is scaled down, which smooths jagged edges.\r\n"
+    "RenderResolution = Auto\r\n"
     "; 1 = wait for the monitor's refresh (no tearing, can add a little input lag).\r\n"
     "VSync = 0\r\n"
+    "\r\n"
+    "[Interface]\r\n"
+    "; Performance numbers over the game, each with what the one before it shows:\r\n"
+    "; Off, FPS, FrameTimes, Graph, Breakdown or Full.\r\n"
+    "PerformanceOverlay = Off\r\n"
+    "; Where: TopLeft, TopRight, BottomLeft or BottomRight.\r\n"
+    "OverlayPosition = TopLeft\r\n"
     "\r\n"
     "[Controls]\r\n"
     "; 1 = keyboard and mouse play as player 1, alongside any controller.\r\n"
@@ -88,6 +137,9 @@ static const char DEFAULT_FILE[] =
     "ButtonPrompts = Auto\r\n"
     "\r\n"
     "[Game]\r\n"
+    "; 1 = Start (Options, or Esc on the keyboard) skips any cutscene. 0 = only the\r\n"
+    "; ones the game itself lets you skip, its own way.\r\n"
+    "SkipCutscenes = 1\r\n"
     "; 1 = start at the title screen, without the company logo movies.\r\n"
     "SkipIntros = 1\r\n"
     "; Text language: Auto, English, French, Spanish, German, Italian or Dutch.\r\n"
@@ -211,7 +263,9 @@ static const char DEFAULT_PAD[] =
     "Options = Options\r\n"
     "Create = Create\r\n"
     "Touchpad = Create\r\n"
-    "Mute = None\r\n";
+    "Mute = None\r\n"
+    "; While this is None, the PS button asks whether to save and quit.\r\n"
+    "PS = None\r\n";
 
 static char s_path[MAX_PATH];
 static char s_mkb_path[MAX_PATH];
@@ -274,26 +328,61 @@ static void trim(char **s)
         *--e = 0;
 }
 
+static int s_has_mode, s_has_resolution;
+
 static void apply(const char *k, const char *v)
 {
     int n = atoi(v);
 
-    if (!_stricmp(k, "Fullscreen"))
-        g_settings.fullscreen = n != 0;
+    /* Fullscreen and RenderScale are what older files have. */
+    if (!_stricmp(k, "DisplayMode")) {
+        int i;
+        for (i = 0; i < DISPLAY_COUNT; i++)
+            if (!_stricmp(v, DISPLAY_NAMES[i])) {
+                g_settings.display_mode = i;
+                s_has_mode = 1;
+            }
+    }
+    else if (!_stricmp(k, "Fullscreen")) {
+        if (!s_has_mode)
+            g_settings.display_mode = n ? DISPLAY_BORDERLESS : DISPLAY_WINDOWED;
+    }
     else if (!_stricmp(k, "Monitor") && n >= 0 && n < 16)
         g_settings.monitor = n;
     else if (!_stricmp(k, "WindowWidth") && n >= 320 && n <= 16384)
         g_settings.window_width = n;
     else if (!_stricmp(k, "WindowHeight") && n >= 240 && n <= 16384)
         g_settings.window_height = n;
-    else if (!_stricmp(k, "RenderScale") && n >= 0 && n <= SETTINGS_MAX_SCALE)
-        g_settings.render_scale = n;
+    else if (!_stricmp(k, "RenderResolution")) {
+        if (!_stricmp(v, "Auto") || (n >= 480 && n <= 2880)) {
+            g_settings.render_height = n;
+            s_has_resolution = 1;
+        }
+    }
+    else if (!_stricmp(k, "RenderScale")) {
+        if (!s_has_resolution && n >= 0 && n <= 4)
+            g_settings.render_height = g_render_heights[n];
+    }
     else if (!_stricmp(k, "Widescreen"))
         g_settings.widescreen = n != 0;
     else if (!_stricmp(k, "VSync"))
         g_settings.vsync = n != 0;
     else if (!_stricmp(k, "KeyboardMouse"))
         g_settings.keyboard_mouse = n != 0;
+    else if (!_stricmp(k, "PerformanceOverlay")) {
+        int i;
+        for (i = 0; i < OVERLAY_COUNT; i++)
+            if (!_stricmp(v, OVERLAY_NAMES[i]))
+                g_settings.overlay = i;
+    }
+    else if (!_stricmp(k, "OverlayPosition")) {
+        int i;
+        for (i = 0; i < CORNER_COUNT; i++)
+            if (!_stricmp(v, CORNER_NAMES[i]))
+                g_settings.overlay_corner = i;
+    }
+    else if (!_stricmp(k, "SkipCutscenes"))
+        g_settings.skip_cutscenes = n != 0;
     else if (!_stricmp(k, "SkipIntros"))
         g_settings.skip_intros = n != 0;
     else if (!_stricmp(k, "Console"))

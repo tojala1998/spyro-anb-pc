@@ -1,4 +1,5 @@
-/* The look of the in-game settings menu (src/menu.cpp). Built into the .exe.
+/* The look of the settings menu, the quit prompt and the performance overlay
+ * (src/menu.cpp). Built into the .exe.
  * Sizes are in dp: 1280x720 of them fill the window at any resolution. */
 body {
     display: block;
@@ -9,6 +10,8 @@ body {
     color: #ece6f7;
     background-color: #0a061480;
 }
+
+body.clear { background-color: transparent; pointer-events: none; }
 
 div { display: block; }
 
@@ -39,7 +42,7 @@ div { display: block; }
 
 tab {
     display: block;
-    padding: 0 24dp;
+    padding: 0 20dp;
     line-height: 60dp;
     color: #a79bc4;
     border-bottom: 3dp transparent;
@@ -145,50 +148,131 @@ row arrow:hover { color: #ffffff; }
     margin-bottom: 14dp;
 }
 #side .restart { color: #ffc857; }
-#side options {
-    display: flex;
-    flex-wrap: wrap;
-    margin-top: 6dp;
+#side .quiet { color: #a79bc4; }
+choices {
+    display: block;
+    margin-top: 4dp;
 }
+choices one {
+    display: block;
+    padding: 7dp 0 7dp 14dp;
+    border-left: 2dp #7d5cc4;
+    line-height: 23dp;
+}
+choices b { display: block; font-weight: bold; }
+choices about { display: block; font-size: 17dp; color: #b9add6; }
+
+/* ---- the open dropdown ---- */
+#drop {
+    display: none;
+    position: absolute;
+    left: 312dp;
+    width: 318dp;
+    padding: 6dp;
+    box-sizing: border-box;
+    border: 1dp #ffb545;
+    border-radius: 8dp;
+    background-color: #1d1238;
+    overflow: hidden auto;
+}
+#drop.open { display: block; }
 option {
     display: block;
-    width: 100%;
     height: 36dp;
-    line-height: 34dp;
+    line-height: 36dp;
     padding: 0 14dp;
-    margin-bottom: 4dp;
+    box-sizing: border-box;
+    border-radius: 5dp;
+    white-space: nowrap;
+    cursor: pointer;
+}
+option.now { color: #ffc857; font-weight: bold; }
+option.sel { background-color: #7a4fd0; }
+
+/* ---- the quit prompt ---- */
+#ask {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 560dp;
+    height: 250dp;
+    margin-left: -280dp;
+    margin-top: -125dp;
+    padding: 30dp 36dp;
+    box-sizing: border-box;
+    border: 1dp #7d5cc4;
+    border-radius: 10dp;
+    decorator: linear-gradient(170deg, #2a1a4e, #150d29);
+}
+#ask h1 {
+    display: block;
+    font-family: Cinzel;
+    font-size: 27dp;
+    color: #ffc857;
+    margin-bottom: 12dp;
+}
+#ask p { display: block; line-height: 27dp; height: 82dp; }
+#ask p b { font-weight: bold; color: #ffc857; }
+#answers { display: flex; }
+answer {
+    display: block;
+    flex: 1;
+    height: 50dp;
+    line-height: 48dp;
+    margin-right: 16dp;
+    text-align: center;
     box-sizing: border-box;
     border: 1dp transparent;
     border-radius: 6dp;
-    background-color: #ffffff0a;
+    background-color: #ffffff14;
     cursor: pointer;
 }
-option:hover { background-color: #ffffff20; }
-option.on {
+answer:last-child { margin-right: 0; }
+answer.sel {
     border-color: #ffb545;
     color: #ffd98a;
-    background-color: #7a4fd060;
+    decorator: horizontal-gradient(#7a4fd0 #4a2c8f);
 }
-.many option {
-    width: 48%;
-    margin-right: 2%;
-    height: 32dp;
-    line-height: 30dp;
-    font-size: 17dp;
-}
-bar {
-    display: block;
-    height: 12dp;
-    margin-top: 12dp;
+
+/* ---- the performance overlay ---- */
+#hud {
+    position: absolute;
+    padding: 6dp 12dp;
     border-radius: 6dp;
-    background-color: #ffffff20;
+    background-color: #0b0716c0;
+    font-size: 15dp;
+    color: #ffffff;
 }
-bar fill {
+#hud.left { left: 12dp; }
+#hud.right { right: 12dp; }
+#hud.top { top: 12dp; }
+#hud.bottom { bottom: 12dp; }
+#hud.times { width: 150dp; }
+#hud.wide { width: 270dp; }
+#rate { white-space: nowrap; }
+#rate fps { font-size: 26dp; font-weight: bold; }
+#rate unit { margin-left: 5dp; color: #b9add6; }
+#rate ms { margin-left: 16dp; font-size: 19dp; }
+fps.good { color: #7dd6a5; }
+fps.fair { color: #ffc857; }
+fps.poor { color: #ff6b6b; }
+#hud line { display: flex; height: 20dp; line-height: 20dp; white-space: nowrap; }
+#hud line k { display: block; flex: 1; color: #b9add6; margin-right: 16dp; }
+#hud line v { display: block; }
+#hud sub {
     display: block;
-    height: 12dp;
-    border-radius: 6dp;
-    decorator: horizontal-gradient(#8b5cf0 #ffa62b);
+    height: 20dp;
+    line-height: 20dp;
+    margin-top: 7dp;
+    font-weight: bold;
+    color: #ffc857;
+    white-space: nowrap;
+    overflow: hidden;
 }
+#plot { position: relative; height: 70dp; margin: 6dp 0; }
+#plot.off { display: none; }
+graph { display: block; width: 270dp; height: 70dp; background-color: #ffffff14; }
+#scale { position: absolute; left: 5dp; top: 1dp; font-size: 13dp; }
 
 /* ---- the bottom line ---- */
 #foot {

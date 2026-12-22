@@ -36,11 +36,19 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
   PlayStation or Nintendo Switch glyphs for controllers (picked automatically
   for Sony and Nintendo pads, or set under Button prompts).
 - **F1**, or **L3 + R3** on a controller, opens the settings over the game:
-  fullscreen, monitor, window size, render scale, VSync, button prompts,
-  keyboard and mouse, and what every PlayStation button does. Those apply at
-  once. Widescreen, language, skipping the logo movies, console region and the
+  display mode (windowed, borderless or exclusive), monitor, render resolution
+  (up to 5120x2880), VSync, button prompts,
+  the performance overlay, skipping cutscenes, keyboard and mouse, and what every
+  PlayStation button does. Those apply at once. Widescreen, language, skipping the logo movies, console region and the
   log need a restart, and say so. The launcher has most of them too.
-- The game starts in fullscreen, on the monitor it was on when you closed it.
+- **Save & Quit** in that menu saves with the game's own autosave and closes the
+  game. The **PS button** opens the same question from anywhere, unless you gave
+  it something else to do. Loading starts you at the last place the game
+  autosaved, as it always has.
+- **Start skips any cutscene**, from three seconds in.
+- The performance overlay goes from an fps counter through frame times and a
+  graph to a full view with processor, graphics card and memory use.
+- The game starts in borderless fullscreen, on the monitor it was on when you closed it.
 - Controllers can be plugged in and out at any time; unplugging the one in use
   pauses the game.
 

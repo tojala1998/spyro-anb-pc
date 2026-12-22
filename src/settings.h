@@ -9,18 +9,38 @@
 #ifndef SPYRO_SETTINGS_H
 #define SPYRO_SETTINGS_H
 
-#define SETTINGS_MAX_SCALE 6       /* 3840x2880: covers a 4K monitor */
+/* How the game sits on the screen. Exclusive takes the monitor over; borderless
+ * is a window that covers it. */
+enum { DISPLAY_WINDOWED, DISPLAY_BORDERLESS, DISPLAY_EXCLUSIVE, DISPLAY_COUNT };
+/* The spyro.ini spelling ("Windowed", "Borderless", "Exclusive"). */
+const char *settings_display_name(int mode);
+
+/* The render resolutions on offer, by height; the first, 0, is Auto. */
+#define SETTINGS_RESOLUTIONS 7
+extern const int g_render_heights[SETTINGS_RESOLUTIONS];
+/* The pixels a RenderResolution draws, in 16:9 or 4:3. Auto matches a monitor
+ * of mon_w x mon_h. */
+void settings_render_size(int height, int wide, int mon_w, int mon_h, int *w, int *h);
+
+/* The performance overlay, each level adding to the one before, and its corner. */
+enum { OVERLAY_OFF, OVERLAY_FPS, OVERLAY_FRAME_TIMES, OVERLAY_GRAPH, OVERLAY_BREAKDOWN, OVERLAY_FULL, OVERLAY_COUNT };
+enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT, CORNER_COUNT };
+const char *settings_overlay_name(int level);
+const char *settings_corner_name(int corner);
 
 typedef struct {
-    int fullscreen;         /* borderless, on the window's monitor */
-    int monitor;            /* the display the game was last on, in Windows' order from 0 */
+    int display_mode;       /* DISPLAY_* */
+    int monitor;            /* the display the game was last on, 0 = the main one */
     int window_width;       /* client area while windowed */
     int window_height;
-    int render_scale;       /* times the game's 640x480, 1-6; 0 = fit the monitor */
+    int render_height;      /* lines the game is drawn with; 0 = the monitor's */
     int vsync;              /* wait for the display's refresh to present */
     int widescreen;         /* the game's own 16:9 mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */
+    int overlay;            /* OVERLAY_*: the performance numbers on screen */
+    int overlay_corner;     /* CORNER_* */
+    int skip_cutscenes;     /* Start ends any cutscene */
     int skip_intros;        /* straight to the title screen, no logo movies */
     int language;           /* LANG_*: the game's text language */
     int pal;                /* report a European (PAL, 60 Hz) console */

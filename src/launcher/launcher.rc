@@ -38,7 +38,7 @@ BEGIN
     COMBOBOX        IDC_MODE, 88, 21, 158, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Window size:", IDC_SIZE_LBL, 17, 41, 66, 8
     COMBOBOX        IDC_WINSIZE, 88, 39, 158, 140, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Sharpness:", -1, 17, 59, 66, 8
+    LTEXT           "Render resolution:", -1, 17, 59, 66, 8
     COMBOBOX        IDC_SCALE, 88, 57, 158, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     AUTOCHECKBOX    "Widescreen (16:9)", IDC_WIDE, 17, 78, 228, 10
     AUTOCHECKBOX    "VSync (no tearing, slightly more input lag)", IDC_VSYNC, 17, 94, 228, 10

@@ -1,5 +1,7 @@
 /*
- * The settings menu over the game: F1, or L3 and R3 together.
+ * What the port draws over the game: the settings menu (F1, or L3 and R3
+ * together), the quit prompt (the PS button, or the menu's last tab) and the
+ * performance overlay.
  *
  * Drawn with RmlUi (MIT) through its own Direct3D 11 renderer, the way the
  * Demon's Souls port Soulbrandt does its menu; the layout and code here are
@@ -14,7 +16,7 @@
  * on running behind it but sees a controller at rest (xbox_InputOverlay).
  *
  * Everything here runs on the render thread, which also owns the window. RmlUi
- * starts the first time the menu is opened.
+ * starts the first time any of the three is wanted.
  */
 #include <windows.h>
 
@@ -25,7 +27,9 @@
 #include <RmlUi/Core.h>
 #include "RmlUi_Renderer_DX11.h"
 
+#include "game_link.h"
 #include "menu.h"
+#include "perf.h"
 extern "C" {
 #include "hid_sony.h"
 #include "mkb_input.h"
@@ -38,24 +42,30 @@ using Rml::CreateString;
 namespace {
 
 /* ---- the settings ------------------------------------------------------ */
-enum { TAB_DISPLAY, TAB_GAME, TAB_CONTROLS, TAB_BUTTONS, TAB_COUNT };
-const char *const TABS[TAB_COUNT] = { "Display", "Game", "Controls", "Buttons" };
+enum { TAB_DISPLAY, TAB_INTERFACE, TAB_GAME, TAB_CONTROLS, TAB_BUTTONS, TAB_QUIT, TAB_COUNT };
+const char *const TABS[TAB_COUNT] = { "Display", "Interface", "Game", "Controls", "Buttons", "Save &amp; Quit" };
 
 /* LIVE applies as it is changed. RESTART does not until the next start.
  * MAYBE is for one nobody has been able to check. */
 enum When { LIVE, RESTART, MAYBE };
 const char *const WHEN[] = { "", "(require restart)", "(may require restart)" };
 
+/* CHOICE lists its choices beside the description; PICK has too many, or ones
+ * that say nothing new (On, Off). Both open as a dropdown. */
+enum Kind { CHOICE, PICK, SLIDER, ACTION };
+
 struct Item {
     int tab;
     String label, help;
     When when;
-    int count;                      /* choices; 0 for a row that only acts */
+    int count;                      /* choices; 0 for an ACTION */
     int (*get)(int arg);            /* the current choice */
     void (*set)(int arg, int v);
     String (*text)(int arg, int v); /* a choice in words */
     int arg;
-    bool bar;                       /* a slider rather than a list */
+    Kind kind;
+    bool (*shown)() = nullptr;      /* a row that comes and goes */
+    const char *(*about)(int v) = nullptr;  /* a few words on a CHOICE's choice */
 };
 
 SpyroSettings s_start;              /* as the game was started with */
@@ -104,13 +114,30 @@ String monitor_text(int, int v)
     int w, h;
     if (!gpu_monitor_size(v, &w, &h))
         return CreateString("Monitor %d", v);
-    return CreateString("Monitor %d (%d × %d)", v, w, h);
+    return CreateString(v ? "Monitor %d (%d × %d)" : "Monitor %d, main (%d × %d)", v, w, h);
 }
 
-String scale_text(int, int v)
+int resolution_get(int)
 {
-    int s = gpu_scale_for(v);
-    return CreateString(v ? "%dx (%d × %d)" : "Auto: %dx (%d × %d)", s, 640 * s, 480 * s);
+    for (int i = 0; i < SETTINGS_RESOLUTIONS; i++)
+        if (g_render_heights[i] == g_settings.render_height)
+            return i;
+    return -1;                      /* one of the player's own, from spyro.ini */
+}
+
+void resolution_set(int, int v)
+{
+    g_settings.render_height = g_render_heights[v];
+    settings_set_str("RenderResolution", v ? CreateString("%d", g_render_heights[v]).c_str() : "Auto");
+    gpu_apply_resolution();
+}
+
+String resolution_text(int, int v)
+{
+    int height = v < 0 ? g_settings.render_height : g_render_heights[v], w, h;
+    gpu_render_size(height, &w, &h);
+    return CreateString(!height ? "Auto (%d × %d)" : height == 480 ? "%d × %d (original)"
+                        : height == 2160 ? "%d × %d (4K)" : height == 2880 ? "%d × %d (5K)" : "%d × %d", w, h);
 }
 
 /* ---- the controller's buttons ------------------------------------------ */
@@ -174,50 +201,100 @@ void buttons_reset(int, int)
     }
 }
 
+void save_now();
+void ask_open();
+
 Rml::Vector<Item> s_items;
 
 void add_items()
 {
     auto flag = [](int tab, const char *label, const char *help, When when, int (*get)(int), void (*set)(int, int)) {
-        s_items.push_back({ tab, label, help, when, 2, get, set, on_off, 0, false });
+        s_items.push_back({ tab, label, help, when, 2, get, set, on_off, 0, PICK });
     };
 
-    flag(TAB_DISPLAY, "Fullscreen", "Fills the whole monitor. Alt+Enter does the same.", LIVE,
-         [](int) { return g_settings.fullscreen; },
-         [](int, int v) { save_flag(&g_settings.fullscreen, "Fullscreen", v); gpu_apply_fullscreen(); });
+    int sizes = 0, w, h, big_w = 0, big_h = 0;
+    for (int i = 0; i < gpu_monitor_count(); i++)
+        if (gpu_monitor_size(i, &w, &h) && w > big_w)
+            big_w = w, big_h = h;
+    while (sizes < NSIZES && (!sizes || (SIZES[sizes][0] <= big_w && SIZES[sizes][1] <= big_h)))
+        sizes++;
+
+    s_items.push_back({ TAB_DISPLAY, "Display mode",
+        "How the game sits on your screen. Alt+Enter switches to a window and back.",
+        LIVE, DISPLAY_COUNT, [](int) { return g_settings.display_mode; },
+        [](int, int v) {
+            g_settings.display_mode = v;
+            settings_set_str("DisplayMode", settings_display_name(v));
+            gpu_apply_display();
+        },
+        [](int, int v) { return String(settings_display_name(v)); }, 0, CHOICE, nullptr,
+        [](int v) {
+            return v == DISPLAY_WINDOWED ? "A window you can move and resize."
+                 : v == DISPLAY_BORDERLESS ? "Fills the monitor, and is quick to switch away from."
+                                           : "Gives the game the monitor to itself.";
+        } });
+    s_items.push_back({ TAB_DISPLAY, "Window size", "You can also drag the window's edges.",
+        LIVE, sizes, size_get, size_set, size_text, 0, PICK,
+        [] { return g_settings.display_mode == DISPLAY_WINDOWED; } });
     s_items.push_back({ TAB_DISPLAY, "Monitor",
         "The screen the game is on. It opens again on the one you closed it on, so this is only a quick way to switch.",
         LIVE, gpu_monitor_count(), [](int) { return g_settings.monitor; },
-        [](int, int v) { save_flag(&g_settings.monitor, "Monitor", v); gpu_apply_window(); }, monitor_text, 0, false });
-    s_items.push_back({ TAB_DISPLAY, "Window size", "The size when fullscreen is off. You can also drag the window's edges.",
-        LIVE, NSIZES, size_get, size_set, size_text, 0, false });
-    s_items.push_back({ TAB_DISPLAY, "Render scale",
-        "How sharp the 3D picture is. The game was made for 640 × 480, and this draws it at that many times the size. "
-        "Auto covers your monitor. Higher needs a faster graphics card.",
-        LIVE, SETTINGS_MAX_SCALE + 1, [](int) { return g_settings.render_scale; },
-        [](int, int v) { save_flag(&g_settings.render_scale, "RenderScale", v); gpu_apply_scale(); }, scale_text, 0, false });
+        [](int, int v) { save_flag(&g_settings.monitor, "Monitor", v); gpu_apply_window(); }, monitor_text, 0, PICK });
+    s_items.push_back({ TAB_DISPLAY, "Render resolution",
+        "How many pixels the game is drawn with. Auto matches your monitor. Above that, the picture is scaled down to fit, "
+        "which smooths jagged edges but needs a faster graphics card. The sizes follow the Widescreen setting.",
+        LIVE, SETTINGS_RESOLUTIONS, resolution_get, resolution_set, resolution_text, 0, PICK });
     flag(TAB_DISPLAY, "VSync", "Waits for the monitor, so the picture never tears. Can add a little input lag.", LIVE,
          [](int) { return g_settings.vsync; }, [](int, int v) { save_flag(&g_settings.vsync, "VSync", v); });
     s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own 16:9 mode, or the original 4:3 picture.", RESTART, 2,
         [](int) { return g_settings.widescreen; }, [](int, int v) { save_flag(&g_settings.widescreen, "Widescreen", v); },
-        [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, false });
+        [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, CHOICE });
+
+    s_items.push_back({ TAB_INTERFACE, "Performance overlay",
+        "Shows how the game is running while you play. Each level adds to the one before.", LIVE, OVERLAY_COUNT,
+        [](int) { return g_settings.overlay; },
+        [](int, int v) { g_settings.overlay = v; settings_set_str("PerformanceOverlay", settings_overlay_name(v)); },
+        [](int, int v) {
+            static const char *const T[OVERLAY_COUNT] = { "Off", "FPS", "FPS and frame times", "Graph", "Breakdown", "Full debug" };
+            return String(T[v]);
+        }, 0, CHOICE, nullptr,
+        [](int v) {
+            static const char *const T[OVERLAY_COUNT] = {
+                "", "Frames per second.", "The average, the slowest 1% and the worst.", "The last four seconds, frame by frame.",
+                "Where each frame's time goes, and the graphics card's share.",
+                "Draws, textures, resolution, memory, processor and graphics card.",
+            };
+            return T[v];
+        } });
+    s_items.push_back({ TAB_INTERFACE, "Overlay position", "The corner the performance overlay sits in.", LIVE, CORNER_COUNT,
+        [](int) { return g_settings.overlay_corner; },
+        [](int, int v) { g_settings.overlay_corner = v; settings_set_str("OverlayPosition", settings_corner_name(v)); },
+        [](int, int v) {
+            static const char *const T[CORNER_COUNT] = { "Top left", "Top right", "Bottom left", "Bottom right" };
+            return String(T[v]);
+        }, 0, CHOICE });
 
     s_items.push_back({ TAB_GAME, "Button prompts",
         "Whose buttons the game shows. Auto goes by the controller you have connected.", LIVE, PROMPTS_COUNT,
         [](int) { return g_settings.button_prompts; },
         [](int, int v) { g_settings.button_prompts = v; settings_set_str("ButtonPrompts", settings_prompts_name(v)); },
-        [](int, int v) { return String(settings_prompts_name(v)); }, 0, false });
+        [](int, int v) { return String(settings_prompts_name(v)); }, 0, CHOICE });
+    flag(TAB_GAME, "Skip cutscenes with Start",
+         "Start (Options on a PlayStation controller, Esc on the keyboard) ends any cutscene, even one the game doesn't let you "
+         "skip. It works from three seconds in. Off leaves it to the game.", LIVE,
+         [](int) { return g_settings.skip_cutscenes; },
+         [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
     s_items.push_back({ TAB_GAME, "Language", "The language of the game's text. Auto follows Windows.", RESTART, LANGUAGE_COUNT,
         [](int) { return g_settings.language; },
         [](int, int v) { g_settings.language = v; settings_set_str("Language", settings_language_name(v)); },
-        [](int, int v) { return String(settings_language_name(v)); }, 0, false });
+        [](int, int v) { return String(settings_language_name(v)); }, 0, CHOICE });
     flag(TAB_GAME, "Skip logo movies", "Goes straight to the title screen when the game starts.", RESTART,
          [](int) { return g_settings.skip_intros; }, [](int, int v) { save_flag(&g_settings.skip_intros, "SkipIntros", v); });
     s_items.push_back({ TAB_GAME, "Console region",
         "PAL switches languages the way a European Xbox does. Both run at 60 Hz.", RESTART, 2,
         [](int) { return g_settings.pal; },
         [](int, int v) { g_settings.pal = v; settings_set_str("Console", v ? "PAL" : "US"); },
-        [](int, int v) { return String(v ? "PAL" : "US"); }, 0, false });
+        [](int, int v) { return String(v ? "PAL" : "US"); }, 0, CHOICE });
     flag(TAB_GAME, "Write log file", "Writes spyro.log beside the game, for bug reports. Costs a little speed.", RESTART,
          [](int) { return g_settings.log; }, [](int, int v) { save_flag(&g_settings.log, "Log", v); });
 
@@ -234,7 +311,7 @@ void add_items()
             settings_set_mkb("sens", t);
             mkb_set_option("sens", t);
         },
-        [](int, int v) { return CreateString("%.1f", (v + 1) / 10.0); }, 0, true });
+        [](int, int v) { return CreateString("%.1f", (v + 1) / 10.0); }, 0, SLIDER });
     flag(TAB_CONTROLS, "Invert mouse camera", "Swaps up and down for the mouse.", LIVE,
          [](int) { return s_invert; },
          [](int, int v) {
@@ -247,11 +324,19 @@ void add_items()
         for (int b = 0; b < s_nbuttons; b++) {
             const String label = button_label(sony_button_name(b));
             if ((label.compare(0, 5, "Edge:") == 0) == (pass == 0))
-                s_items.push_back({ TAB_BUTTONS, label, "What this button does in the game.", LIVE,
-                    sony_target_count() + 1, button_get, button_set, button_value, b, false });
+                s_items.push_back({ TAB_BUTTONS, label,
+                    strcmp(sony_button_name(b), "PS") ? "What this button does in the game."
+                        : "What this button does in the game. On None, it asks whether to save and quit.",
+                    LIVE, sony_target_count() + 1, button_get, button_set, button_value, b, PICK });
         }
     s_items.push_back({ TAB_BUTTONS, "Reset all buttons", "Puts every button back to the port's own layout.", LIVE, 0,
-        nullptr, buttons_reset, nullptr, 0, false });
+        nullptr, buttons_reset, nullptr, 0, ACTION });
+
+    s_items.push_back({ TAB_QUIT, "Save now",
+        "Saves what the game's own autosave does: health, gems, upgrades and story progress. Loading it starts you at the last place the game autosaved, not where you are standing.", LIVE, 0,
+        nullptr, [](int, int) { save_now(); }, nullptr, 0, ACTION });
+    s_items.push_back({ TAB_QUIT, "Quit game", "Saves first when it can, then closes the game. You are asked before it does.", LIVE, 0,
+        nullptr, [](int, int) { ask_open(); }, nullptr, 0, ACTION });
 }
 
 /* Differs from what the running game was started with. */
@@ -281,13 +366,29 @@ struct Log : Rml::SystemInterface {
 Log s_log;
 RenderInterface_DX11 *s_render;
 Rml::Context *s_context;
-Rml::ElementDocument *s_doc;
+Rml::ElementDocument *s_doc, *s_ask_doc, *s_hud_doc;
 int s_state;                        /* 0 not started, 1 up, -1 failed */
 bool s_open, s_rebuild, s_refresh;
 int s_tab, s_sel[TAB_COUNT];
 Rml::Vector<int> s_rows;            /* the items of the open tab */
 int s_pad;                          /* 0 none, 1 XInput, 2 Sony */
 DWORD s_held;
+int s_ps = -1;                      /* the PS button's number */
+bool s_moving;                      /* the pointer itself is moving, not the rows under it */
+
+/* The open dropdown: where its cursor is, or -1 with none open. */
+int s_drop = -1;
+bool s_drop_built;
+
+/* The quit prompt. */
+enum { ASK_NONE, ASK_QUIT, ASK_SAVING, ASK_FAILED, ASK_LEAVING };
+int s_ask, s_ask_sel;               /* sel: 0 quit, 1 cancel */
+int s_ask_save;                     /* SAVE_READY and so on, as the prompt says */
+bool s_ask_refresh;
+
+/* "Save now": what came of it. */
+enum { NOW_NONE, NOW_SAVING, NOW_SAVED, NOW_FAILED, NOW_NO_SLOT, NOW_NOT_PLAYING };
+int s_now;
 
 Rml::Span<const Rml::byte> resource(const char *name)
 {
@@ -306,53 +407,304 @@ void change(int d)
     const Item &it = current();
     if (it.count > 1) {
         int v = it.get(it.arg);
-        v = it.bar ? Rml::Math::Clamp(v + d, 0, it.count - 1)
+        v = it.kind == SLIDER ? Rml::Math::Clamp(v + d, 0, it.count - 1)
           : v < 0 ? (d > 0 ? 0 : it.count - 1) : (v + d + it.count) % it.count;
         it.set(it.arg, v);
     }
     s_refresh = true;
 }
 
+void close_drop()
+{
+    s_drop = -1;
+    s_refresh = true;
+}
+
+/* What Cross, Enter or a click does on the selected row. */
+void press()
+{
+    const Item &it = current();
+    if (it.kind == ACTION)
+        it.set(it.arg, 0);
+    else if (it.kind != SLIDER) {
+        s_drop = Rml::Math::Max(it.get(it.arg), 0);
+        s_drop_built = false;
+    }
+    s_refresh = true;
+}
+
+void choose(int v)
+{
+    current().set(current().arg, v);
+    close_drop();
+}
+
 void select_row(int row)
 {
     int n = (int)s_rows.size();
     s_sel[s_tab] = (row % n + n) % n;
+    s_now = s_now == NOW_SAVING ? s_now : NOW_NONE;
     s_refresh = true;
 }
 
 void select_tab(int tab)
 {
+    s_drop = -1;
+    s_now = s_now == NOW_SAVING ? s_now : NOW_NONE;
     s_tab = (tab % TAB_COUNT + TAB_COUNT) % TAB_COUNT;
     s_rebuild = true;
 }
 
-/* Clicks: found by the attributes the rows are written with. */
+/* ---- saving and quitting ----------------------------------------------- */
+void input()
+{
+    xbox_InputOverlay(s_open || s_ask);
+}
+
+void save_now()
+{
+    const int can = game_save_ready();
+    if (s_now == NOW_SAVING)
+        return;
+    s_now = can == SAVE_READY ? NOW_SAVING : can == SAVE_NO_SLOT ? NOW_NO_SLOT : NOW_NOT_PLAYING;
+    if (s_now == NOW_SAVING)
+        game_save_start();
+}
+
+void ask_open()
+{
+    if (s_state < 0 || s_ask)
+        return;
+    s_ask = ASK_QUIT;
+    s_ask_sel = 1;
+    s_ask_save = game_save_ready();
+    s_ask_refresh = true;
+    s_drop = -1;
+    input();
+}
+
+void ask_close()
+{
+    if (s_ask != ASK_QUIT && s_ask != ASK_FAILED)
+        return;
+    s_ask = ASK_NONE;
+    input();
+}
+
+void ask_quit()
+{
+    if (s_ask == ASK_QUIT && game_save_ready() == SAVE_READY) {
+        s_now = NOW_NONE;
+        s_ask = ASK_SAVING;
+        game_save_start();
+    } else {
+        s_ask = ASK_LEAVING;
+        gpu_quit();
+    }
+    s_ask_refresh = true;
+}
+
+/* Once a frame: the game is saving on its own thread, behind the menu. */
+void follow_save()
+{
+    if (s_ask == ASK_QUIT && s_ask_save != game_save_ready()) {
+        s_ask_save = game_save_ready();
+        s_ask_refresh = true;
+    }
+    if (s_ask != ASK_SAVING && s_now != NOW_SAVING)
+        return;
+    const int r = game_save_poll();
+    if (r == SAVE_BUSY)
+        return;
+    if (s_ask == ASK_SAVING) {
+        s_ask = r == SAVE_DONE ? ASK_LEAVING : ASK_FAILED;
+        s_ask_sel = 1;
+        s_ask_refresh = true;
+        if (r == SAVE_DONE)
+            gpu_quit();
+    } else {
+        s_now = r == SAVE_DONE ? NOW_SAVED : NOW_FAILED;
+        s_refresh = true;
+    }
+}
+
+/* Clicks and the pointer: found by the attributes the rows are written with. */
 struct Click : Rml::EventListener {
     void ProcessEvent(Rml::Event &ev) override
     {
         int step = 0;
         for (Rml::Element *e = ev.GetTargetElement(); e; e = e->GetParentNode()) {
             step = e->GetAttribute<int>("step", step);
-            if (e->HasAttribute("tab")) {
-                select_tab(e->GetAttribute<int>("tab", 0));
+            if (e->HasAttribute("ask")) {
+                if (e->GetAttribute<int>("ask", 1))
+                    ask_close();
+                else
+                    ask_quit();
                 return;
             }
             if (e->HasAttribute("choice")) {
-                current().set(current().arg, e->GetAttribute<int>("choice", 0));
-                s_refresh = true;
+                choose(e->GetAttribute<int>("choice", 0));
+                return;
+            }
+            if (e->GetId() == "drop")
+                return;
+            if (s_drop >= 0)
+                continue;                   /* a click beside it only closes it */
+            if (e->HasAttribute("tab")) {
+                select_tab(e->GetAttribute<int>("tab", 0));
                 return;
             }
             if (e->HasAttribute("row")) {
                 select_row(e->GetAttribute<int>("row", 0));
                 if (step)
                     change(step);
-                else if (!current().count)
-                    current().set(0, 0);
+                else
+                    press();
+                return;
+            }
+        }
+        if (s_drop >= 0)
+            close_drop();
+    }
+} s_click;
+
+struct Hover : Rml::EventListener {
+    void ProcessEvent(Rml::Event &ev) override
+    {
+        if (!s_moving)
+            return;
+        for (Rml::Element *e = ev.GetTargetElement(); e; e = e->GetParentNode()) {
+            if (e->HasAttribute("ask")) {
+                s_ask_sel = e->GetAttribute<int>("ask", 1);
+                s_ask_refresh = true;
+                return;
+            }
+            if (e->HasAttribute("choice")) {
+                s_drop = e->GetAttribute<int>("choice", 0);
+                s_refresh = true;
+                return;
+            }
+            if (s_drop < 0 && e->HasAttribute("row")) {
+                const int row = e->GetAttribute<int>("row", 0);
+                if (row != s_sel[s_tab])
+                    select_row(row);
                 return;
             }
         }
     }
-} s_click;
+} s_hover;
+
+/* ---- the performance overlay ------------------------------------------- */
+const float LINE_60 = 1000.0f / 60.0f;
+
+/* The graph's height in milliseconds: two frames' worth at 60, or four once a
+ * tenth of them wouldn't fit. */
+float graph_top(const float *ms, int n)
+{
+    int slow = 0;
+    for (int i = 0; i < n; i++)
+        slow += ms[i] > LINE_60 * 1.9f;
+    return slow * 10 > n ? LINE_60 * 4 : LINE_60 * 2;
+}
+
+struct Graph : Rml::Element {
+    explicit Graph(const String &tag) : Rml::Element(tag) {}
+    void OnRender() override
+    {
+        float ms[PERF_HISTORY];
+        const int n = perf_history(ms, PERF_HISTORY);
+        const float top = graph_top(ms, n);
+        const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Content);
+        const float w = size.x / PERF_HISTORY;
+        Rml::Mesh mesh;
+        for (int i = 0; i < n; i++) {
+            const float h = size.y * Rml::Math::Min(ms[i] / top, 1.0f);
+            const Rml::ColourbPremultiplied c = ms[i] < LINE_60 * 1.15f ? Rml::ColourbPremultiplied(125, 214, 165, 255)
+                                              : ms[i] < LINE_60 * 2.1f  ? Rml::ColourbPremultiplied(255, 200, 87, 255)
+                                                                        : Rml::ColourbPremultiplied(255, 107, 107, 255);
+            Rml::MeshUtilities::GenerateQuad(mesh, { size.x - (n - i) * w, size.y - h }, { w, h }, c);
+        }
+        Rml::MeshUtilities::GenerateQuad(mesh, { 0, size.y * (1.0f - LINE_60 / top) },
+                                         { size.x, Rml::Math::Max(1.0f, size.y / 70.0f) }, Rml::ColourbPremultiplied(120, 120, 120, 120));
+        if (Rml::RenderManager *rm = GetRenderManager())
+            rm->MakeGeometry(std::move(mesh)).Render(GetAbsoluteOffset(Rml::BoxArea::Content));
+    }
+};
+Rml::ElementInstancerGeneric<Graph> s_graph;
+
+String line(const char *name, const String &value)
+{
+    return String("<line><k>") + name + "</k><v>" + value + "</v></line>";
+}
+
+String or_dash(const char *format, float v)
+{
+    return v < 0 ? String("-") : CreateString(format, v);
+}
+
+/* The numbers four times a second, so that they can be read; the graph draws
+ * itself every frame. */
+void hud()
+{
+    static DWORD last;
+    static int level = -1, corner = -1;
+    const DWORD now = GetTickCount();
+    PerfStats p;
+    String t;
+
+    if (level == g_settings.overlay && corner == g_settings.overlay_corner && now - last < 250)
+        return;
+    Rml::Element *box = s_hud_doc->GetElementById("hud");
+    if (level != g_settings.overlay || corner != g_settings.overlay_corner) {
+        level = g_settings.overlay;
+        corner = g_settings.overlay_corner;
+        box->SetClassNames(CreateString("%s %s %s", corner & 1 ? "right" : "left", corner & 2 ? "bottom" : "top",
+                                        level >= OVERLAY_GRAPH ? "wide" : level >= OVERLAY_FRAME_TIMES ? "times" : ""));
+        s_hud_doc->GetElementById("plot")->SetClass("off", level < OVERLAY_GRAPH);
+    }
+    last = now;
+    perf_read(&p);
+
+    t = CreateString("<fps class=\"%s\">%.0f</fps><unit>fps</unit>", p.fps >= 57 ? "good" : p.fps >= 38 ? "fair" : "poor", p.fps);
+    if (level >= OVERLAY_FRAME_TIMES)
+        t += CreateString("<ms>%.1f ms</ms>", p.mean.total);
+    s_hud_doc->GetElementById("rate")->SetInnerRML(t);
+
+    t = "";
+    if (level >= OVERLAY_FRAME_TIMES)
+        t += line("Slowest 1%", CreateString("%.0f fps", p.low_fps)) + line("Worst frame", CreateString("%.1f ms", p.worst_ms));
+    s_hud_doc->GetElementById("times")->SetInnerRML(t);
+
+    if (level >= OVERLAY_GRAPH) {
+        float ms[PERF_HISTORY];
+        const int n = perf_history(ms, PERF_HISTORY);
+        s_hud_doc->GetElementById("scale")->SetInnerRML(CreateString("%.0f ms", graph_top(ms, n)));
+    }
+
+    t = "";
+    if (level >= OVERLAY_BREAKDOWN)
+        t += "<sub>Each frame</sub>" + line("Game", CreateString("%.1f ms", p.mean.game))
+           + line("Drawing", CreateString("%.1f ms", p.mean.draw)) + line("Display", CreateString("%.1f ms", p.mean.present))
+           + line("Spare", CreateString("%.1f ms", p.mean.idle)) + line("Graphics card", or_dash("%.1f ms", p.mean.gpu));
+    if (level >= OVERLAY_FULL) {
+        GpuInfo g;
+        gpu_info(&g);
+        t += line("Draws", CreateString("%u", p.mean.draws)) + line("Triangles", CreateString("%u", p.mean.tris))
+           + line("Textures sent", CreateString("%u, %.1f MB/s", p.mean.uploads, p.upload_mb_s))
+           + line("New shaders, 10 s", CreateString("%u", p.mean.shaders))
+           + "<sub>Picture</sub>" + line("Drawn at", CreateString("%d × %d", g.draw_w, g.draw_h))
+           + line("Shown at", CreateString("%d × %d", g.out_w, g.out_h))
+           + line("Mode", String(settings_display_name(g_settings.display_mode)) + (g_settings.vsync ? ", VSync" : ""))
+           + "<sub>Computer</sub>" + line("Processor", or_dash("%.0f%%", p.cpu_pct) + ", game " + or_dash("%.0f%%", p.cpu_game_pct))
+           + line("Memory", CreateString("%.1f of %.0f GB, game %.1f", p.ram_used_mb / 1024, p.ram_total_mb / 1024, p.ram_game_mb / 1024))
+           + "<sub>" + Rml::StringUtilities::EncodeRml(g.name) + "</sub>"
+           + line("Load", or_dash("%.0f%%", p.gpu_pct))
+           + line("Game's memory", g.vram_mb < 0 ? String("-") : CreateString("%.1f of %.1f GB", g.vram_mb / 1024, g.vram_budget_mb / 1024))
+           + line("Clock", or_dash("%.0f MHz", p.gpu_clock_mhz))
+           + line("Heat and power", or_dash("%.0f °C", p.gpu_temp_c) + ", " + or_dash("%.0f W", p.gpu_power_w));
+    }
+    s_hud_doc->GetElementById("more")->SetInnerRML(t);
+}
 
 void start(ID3D11Device *dev, int width, int height)
 {
@@ -378,14 +730,21 @@ void start(ID3D11Device *dev, int width, int height)
     String tabs;
     for (int i = 0; i < TAB_COUNT; i++)
         tabs += CreateString("<tab tab=\"%d\" id=\"t%d\">%s</tab>", i, i, TABS[i]);
-    s_doc = s_context->LoadDocumentFromMemory(
-        "<rml><head><style>" + String((const char *)css.data(), css.size()) + "</style></head><body><div id=\"panel\">"
+    const String head = "<rml><head><style>" + String((const char *)css.data(), css.size()) + "</style></head>";
+    Rml::Factory::RegisterElementInstancer("graph", &s_graph);
+    s_hud_doc = s_context->LoadDocumentFromMemory(head + "<body class=\"clear\"><div id=\"hud\"><div id=\"rate\"></div>"
+        "<div id=\"times\"></div><div id=\"plot\"><graph></graph><div id=\"scale\"></div></div><div id=\"more\"></div></div></body></rml>");
+    s_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"panel\">"
         "<div id=\"tabs\">" + tabs + "</div>"
         "<div id=\"body\"><div id=\"list\"></div><div id=\"side\"></div></div>"
-        "<div id=\"foot\"></div></div></body></rml>");
-    if (!s_doc)
+        "<div id=\"foot\"></div><div id=\"drop\"></div></div></body></rml>");
+    s_ask_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"ask\"></div></body></rml>");
+    if (!s_doc || !s_ask_doc || !s_hud_doc)
         return;
-    s_doc->AddEventListener("click", &s_click);
+    for (Rml::ElementDocument *d : { s_doc, s_ask_doc }) {
+        d->AddEventListener("click", &s_click);
+        d->AddEventListener("mouseover", &s_hover);
+    }
     s_state = 1;
 }
 
@@ -394,16 +753,19 @@ void rebuild()
 {
     Rml::Element *list = s_doc->GetElementById("list");
     String t;
+    s_drop = -1;
     s_rows.clear();
     for (int i = 0; i < (int)s_items.size(); i++) {
         const Item &it = s_items[i];
-        if (it.tab != s_tab)
+        if (it.tab != s_tab || (it.shown && !it.shown()))
             continue;
         t += CreateString("<row row=\"%d\" id=\"r%d\"><name>", (int)s_rows.size(), (int)s_rows.size()) + it.label + "</name><note>"
            + WHEN[it.when] + "</note><div class=\"gap\"></div>";
         t += it.count > 1 ? "<arrow step=\"-1\">‹</arrow><value></value><arrow step=\"1\">›</arrow></row>" : "<value></value></row>";
         s_rows.push_back(i);
     }
+    if (s_sel[s_tab] >= (int)s_rows.size())
+        s_sel[s_tab] = (int)s_rows.size() - 1;
     list->SetInnerRML(t);
     list->SetClass("tight", s_tab == TAB_BUTTONS);
     list->SetScrollTop(0);
@@ -411,10 +773,71 @@ void rebuild()
         s_doc->GetElementById(CreateString("t%d", i))->SetClass("on", i == s_tab);
 }
 
+/* The open dropdown, hung from its row where there is room for it. */
+void refresh_drop()
+{
+    const Item &it = current();
+    Rml::Element *drop = s_doc->GetElementById("drop");
+
+    drop->SetClass("open", s_drop >= 0);
+    if (s_drop < 0)
+        return;
+    if (!s_drop_built) {
+        const int v = it.get(it.arg);
+        const float k = s_context->GetDensityIndependentPixelRatio();
+        const float LINE = 36, TOP = 70, BOTTOM = 586;      /* menu.rcss: a choice, and the panel's inside */
+        Rml::Element *row = s_doc->GetElementById(CreateString("r%d", s_sel[s_tab]));
+        const float y = (row->GetAbsoluteOffset(Rml::BoxArea::Border).y
+                         - s_doc->GetElementById("panel")->GetAbsoluteOffset(Rml::BoxArea::Border).y) / k;
+        const float tall = row->GetBox().GetSize(Rml::BoxArea::Border).y / k;
+        const float h = Rml::Math::Min(it.count, 9) * LINE + 14;
+        float at = y + tall + 2;
+        String t;
+        if (at + h > BOTTOM)
+            at = y - h - 2;
+        if (at < TOP)
+            at = Rml::Math::Max(TOP, BOTTOM - h);
+        for (int i = 0; i < it.count; i++)
+            t += CreateString("<option choice=\"%d\" id=\"d%d\"%s>", i, i, i == v ? " class=\"now\"" : "") + it.text(it.arg, i) + "</option>";
+        drop->SetInnerRML(t);
+        drop->SetProperty("top", CreateString("%.1fdp", at));
+        drop->SetProperty("height", CreateString("%.1fdp", h));
+        s_drop_built = true;
+        s_context->Update();
+    }
+    for (int i = 0; i < it.count; i++)
+        s_doc->GetElementById(CreateString("d%d", i))->SetClass("sel", i == s_drop);
+    s_doc->GetElementById(CreateString("d%d", s_drop))->ScrollIntoView(
+        Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest });
+}
+
+void refresh_ask()
+{
+    static const char *const SAVES[] = {
+        "Your progress is saved first. Next time you start from the last place the game autosaved.",
+        "You haven't picked a save slot this time, so <b>nothing will be saved</b>.",
+        "You aren't in a level, so there is nothing to save.",
+    };
+    String t = "<h1>Quit game?</h1><p>";
+    if (s_ask == ASK_SAVING)
+        t = "<h1>Saving</h1><p>The game closes as soon as it is done.</p>";
+    else if (s_ask == ASK_LEAVING)
+        t = "<h1>Closing</h1><p>See you next time.</p>";
+    else {
+        if (s_ask == ASK_FAILED)
+            t = "<h1>The game couldn't save</h1><p>Quit anyway? Anything since your last save would be lost.";
+        else
+            t += SAVES[s_ask_save];
+        t += CreateString("</p><div id=\"answers\"><answer ask=\"0\"%s>%s</answer><answer ask=\"1\"%s>Cancel</answer></div>",
+                          s_ask_sel ? "" : " class=\"sel\"", s_ask == ASK_FAILED ? "Quit without saving" : "Quit game",
+                          s_ask_sel ? " class=\"sel\"" : "");
+    }
+    s_ask_doc->GetElementById("ask")->SetInnerRML(t);
+}
+
 void refresh()
 {
     const Item &it = current();
-    int v = it.count ? it.get(it.arg) : 0;
     String t;
 
     for (int i = 0; i < (int)s_rows.size(); i++) {
@@ -433,29 +856,50 @@ void refresh()
     if (s_tab == TAB_BUTTONS)
         t += s_pad == 2 ? "<p>Press a button on the controller and its row lights up.</p>"
                         : "<p>For a DualSense, DualSense Edge or DualShock 4. None is connected right now.</p>";
+    if (it.get && it.get(it.arg) == DISPLAY_EXCLUSIVE && it.label == "Display mode" && gpu_exclusive_refused())
+        t += "<p class=\"restart\">Windows wouldn't give the game this monitor to itself, so it is running borderless.</p>";
     if (it.when != LIVE)
         t += String("<p class=\"restart\">")
            + (changed(it) ? "Saved. It takes effect the next time you start the game."
                           : it.when == MAYBE ? "Changes are saved, but may only take effect after a restart."
                                              : "Changes are saved, and take effect after a restart.") + "</p>";
-    if (it.bar)
-        t += CreateString("<bar><fill style=\"width: %d%%\"></fill></bar>", (v + 1) * 100 / it.count);
-    else if (it.count) {
-        t += it.count > 8 ? "<options class=\"many\">" : "<options>";
-        for (int i = 0; i < it.count; i++)
-            t += CreateString("<option choice=\"%d\"%s>", i, i == v ? " class=\"on\"" : "") + it.text(it.arg, i) + "</option>";
-        t += "</options>";
+    if (it.kind == SLIDER)
+        t += "<p class=\"quiet\">From " + it.text(it.arg, 0) + " to " + it.text(it.arg, it.count - 1) + ".</p>";
+    if (it.kind == CHOICE) {
+        t += "<choices>";
+        for (int i = 0; i < it.count; i++) {
+            const char *about = it.about ? it.about(i) : "";
+            t += "<one><b>" + it.text(it.arg, i) + "</b>" + (*about ? String("<about>") + about + "</about>" : String()) + "</one>";
+        }
+        t += "</choices>";
+    }
+    if (it.tab == TAB_QUIT && s_now != NOW_NONE && it.label == "Save now") {
+        static const char *const T[] = { "", "Saving…", "Saved.", "The game couldn't save.",
+            "You haven't picked a save slot this time, so the game has nowhere to save to.",
+            "You aren't in a level, so there is nothing to save." };
+        t += String("<p class=\"restart\">") + T[s_now] + "</p>";
     }
     s_doc->GetElementById("side")->SetInnerRML(t);
+    refresh_drop();
 
-    const bool act = !it.count;
-    if (s_pad)
-        t = String("<span><b>D-pad</b> choose and change</span><span><b>") + (s_pad == 2 ? "Cross" : "A") + "</b> "
-          + (act ? "do it" : "next") + "</span><span><b>" + (s_pad == 2 ? "L1 / R1" : "LB / RB") + "</b> tabs</span><span><b>"
-          + (s_pad == 2 ? "Circle" : "B") + "</b> close</span>";
-    else
-        t = String("<span><b>Arrow keys</b> choose and change</span><span><b>Enter</b> ") + (act ? "do it" : "next")
-          + "</span><span><b>Q / E</b> tabs</span><span><b>F1</b> close</span>";
+    const bool sony = s_pad == 2;
+    auto key = [&](const char *keys, const char *pad, const char *what) {
+        t += String("<span><b>") + (s_pad ? pad : keys) + "</b> " + what + "</span>";
+    };
+    t = "";
+    if (s_drop >= 0) {
+        key("Up / Down", "Up / Down", "choose");
+        key("Enter", sony ? "Cross" : "A", "pick it");
+        key("Esc", sony ? "Circle" : "B", "back");
+    } else {
+        key("Up / Down", "Up / Down", "move");
+        if (it.kind != ACTION)
+            key("Left / Right", "Left / Right", "change");
+        if (it.kind != SLIDER)
+            key("Enter", sony ? "Cross" : "A", it.kind == ACTION ? "do it" : "open list");
+        key("Q / E", sony ? "L1 / R1" : "LB / RB", "tabs");
+        key("F1", sony ? "Circle" : "B", "close");
+    }
     s_doc->GetElementById("foot")->SetInnerRML(t);
 }
 
@@ -468,28 +912,46 @@ void open_menu(bool open)
         open = false;
     s_open = open;
     s_rebuild = open;
-    xbox_InputOverlay(open);
+    s_drop = -1;
+    s_now = s_now == NOW_SAVING ? s_now : NOW_NONE;
+    input();
 }
 
 void act(int what)
 {
+    if (s_ask) {
+        if (s_ask != ASK_QUIT && s_ask != ASK_FAILED)
+            return;                             /* on its way out */
+        if (what == DO_LEFT || what == DO_RIGHT)
+            s_ask_sel = what == DO_RIGHT ? 1 : 0;
+        else if (what == DO_CLOSE || (what == DO_OK && s_ask_sel))
+            ask_close();
+        else if (what == DO_OK)
+            ask_quit();
+        s_ask_refresh = true;
+        return;
+    }
     if (!s_open)
         return;
     if (s_rows.empty() && what != DO_CLOSE)      /* not drawn yet */
         return;
+    if (s_drop >= 0) {
+        const int n = current().count;
+        if (what == DO_UP || what == DO_DOWN)
+            s_drop = (s_drop + (what == DO_DOWN ? 1 : n - 1)) % n;
+        else if (what == DO_OK)
+            choose(s_drop);
+        else if (what == DO_CLOSE)
+            s_drop = -1;
+        s_refresh = true;
+        return;
+    }
     switch (what) {
     case DO_UP:    select_row(s_sel[s_tab] - 1); break;
     case DO_DOWN:  select_row(s_sel[s_tab] + 1); break;
     case DO_LEFT:  change(-1); break;
     case DO_RIGHT: change(1); break;
-    case DO_OK:
-        if (current().count)
-            change(1);
-        else {
-            current().set(0, 0);
-            s_refresh = true;
-        }
-        break;
+    case DO_OK:    press(); break;
     case DO_PREV:  select_tab(s_tab - 1); break;
     case DO_NEXT:  select_tab(s_tab + 1); break;
     case DO_CLOSE: open_menu(false); break;
@@ -508,16 +970,23 @@ void poll_pad()
     DWORD sony, now = GetTickCount();
     int kind = xbox_InputOverlayPad(&b, &lx, &ly, &sony), dir;
 
+    /* The PS button, unless controller.ini gives it something to do in the game. */
+    if (s_ps >= 0 && (sony & ~s_held & (1u << s_ps)) && !sony_map_get(s_ps)) {
+        if (s_ask)
+            ask_close();
+        else
+            ask_open();
+    }
     if (sony != s_held || kind != s_pad) {
         s_held = sony;
         s_pad = kind;
         s_refresh = true;
     }
     down = b & (WORD)~last;
-    if ((b & chord) == chord && (last & chord) != chord)
+    if ((b & chord) == chord && (last & chord) != chord && !s_ask)
         open_menu(!s_open);
     last = b;
-    if (!s_open) {
+    if (!s_open && !s_ask) {
         held_dir = DO_NONE;
         return;
     }
@@ -551,11 +1020,13 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
     (void)h;
 
     if (m == WM_KEYDOWN && w == VK_F1) {
-        if (!repeat)
+        if (!repeat && s_ask)
+            ask_close();
+        else if (!repeat)
             open_menu(!s_open);
         return 1;
     }
-    if (!s_open)
+    if (!s_open && !s_ask)
         return 0;
     switch (m) {
     case WM_KEYDOWN:
@@ -578,7 +1049,9 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     switch (m) {
     case WM_MOUSEMOVE:
+        s_moving = true;
         s_context->ProcessMouseMove((short)LOWORD(l), (short)HIWORD(l), 0);
+        s_moving = false;
         return 1;
     case WM_LBUTTONDOWN:
         s_context->ProcessMouseButtonDown(0, 0);
@@ -596,26 +1069,41 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
     return 0;
 }
 
+static void show(Rml::ElementDocument *d, bool on)
+{
+    if (d->IsVisible() == on)
+        return;
+    if (on) {
+        d->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        d->PullToFront();
+    } else
+        d->Hide();
+}
+
 void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int height)
 {
     static SpyroSettings seen;
     static int cw, ch;
+    static int refused;
 
     if (s_items.empty()) {
         s_start = seen = g_settings;
         s_speed = settings_get_mkb("sens", 1.0);
         s_invert = settings_get_mkb("invert_y", 0.0) != 0.0;
-        while (sony_button_name(s_nbuttons))
-            s_nbuttons++;
+        for (; sony_button_name(s_nbuttons); s_nbuttons++)
+            if (!strcmp(sony_button_name(s_nbuttons), "PS"))
+                s_ps = s_nbuttons;
         add_items();
     }
     poll_pad();
-    if (!s_open || width < 1 || height < 1)
+    follow_save();
+    if ((!s_open && !s_ask && !g_settings.overlay) || s_state < 0 || width < 1 || height < 1)
         return;
     if (!s_state) {
         start(dev, width, height);
         if (s_state < 0) {
             fprintf(stderr, "[menu] could not start\n");
+            s_ask = ASK_NONE;
             open_menu(false);
             return;
         }
@@ -627,21 +1115,37 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
         s_render->SetViewport(width, height);
         s_context->SetDimensions({ width, height });
         s_context->SetDensityIndependentPixelRatio(k);
+        s_drop_built = false;
+        s_refresh = true;
     }
-    if (memcmp(&seen, &g_settings, sizeof seen)) {      /* Alt+Enter, a dragged window */
+    if (memcmp(&seen, &g_settings, sizeof seen)) {      /* a choice here, Alt+Enter, a dragged window */
+        if (seen.display_mode != g_settings.display_mode)
+            s_rebuild = true;                           /* the window's rows come or go */
         seen = g_settings;
         s_refresh = true;
     }
-    if (s_rebuild) {
+    if (refused != gpu_exclusive_refused()) {
+        refused = gpu_exclusive_refused();
+        s_refresh = true;
+    }
+    if (g_settings.overlay)
+        hud();
+    if (s_open && s_rebuild) {
         rebuild();
-        s_doc->Show();
         s_refresh = true;
         s_rebuild = false;
     }
-    if (s_refresh) {
+    show(s_hud_doc, g_settings.overlay != OVERLAY_OFF);
+    show(s_doc, s_open);
+    show(s_ask_doc, s_ask != ASK_NONE);
+    if (s_open && s_refresh) {
         s_context->Update();            /* laid out, so that scrolling to a row works */
         refresh();
         s_refresh = false;
+    }
+    if (s_ask && s_ask_refresh) {
+        refresh_ask();
+        s_ask_refresh = false;
     }
     s_context->Update();
     s_render->BeginFrame();

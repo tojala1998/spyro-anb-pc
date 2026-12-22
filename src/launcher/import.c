@@ -286,6 +286,30 @@ static int make_dirs(const wchar_t *path)
     return 1;
 }
 
+/* The path a file or folder really has, whatever way it was reached. */
+static int real_path(const wchar_t *path, wchar_t *out)
+{
+    HANDLE h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    DWORD n;
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    n = GetFinalPathNameByHandleW(h, out, MAX_PATH, 0);
+    CloseHandle(h);
+    return n && n < MAX_PATH;
+}
+
+/* Copying the installed files onto themselves would empty them. */
+static int inside(const wchar_t *path, const wchar_t *folder)
+{
+    wchar_t a[MAX_PATH], b[MAX_PATH];
+    size_t n;
+    if (!real_path(path, a) || !real_path(folder, b))
+        return 0;
+    n = wcslen(b);
+    return !_wcsnicmp(a, b, n) && (!a[n] || a[n] == L'\\');
+}
+
 static DWORD WINAPI worker(LPVOID arg)
 {
     Job *j = (Job *)arg;
@@ -297,6 +321,11 @@ static DWORD WINAPI worker(LPVOID arg)
     j->result = IMPORT_FAILED;
     if (attr == INVALID_FILE_ATTRIBUTES) {
         swprintf(j->message, 512, L"%ls could not be opened.", j->src);
+        goto done;
+    }
+    if (inside(j->src, j->dest)) {
+        wcscpy(j->message, L"That is the folder the game is already installed in. Choose your own copy: the disc, "
+                           L"another folder or a disc image.");
         goto done;
     }
     if (attr & FILE_ATTRIBUTE_DIRECTORY) {
@@ -345,23 +374,36 @@ static DWORD WINAPI worker(LPVOID arg)
                  (double)j->total / (1u << 30));
         goto done;
     }
+    /* default.xbe goes last: it is what makes the game look installed. */
+    {
+        const size_t at = (size_t)(xbe - j->list);
+        const Entry last = j->list[at];
+        memmove(&j->list[at], &j->list[at + 1], (j->n - at - 1) * sizeof *j->list);
+        j->list[j->n - 1] = last;
+    }
     for (i = 0; i < j->n; i++) {
-        wchar_t out[MAX_PATH], text[MAX_PATH + 32];
+        wchar_t out[MAX_PATH], part[MAX_PATH + 8], text[MAX_PATH + 32];
         HANDLE h;
         int r;
         swprintf(out, MAX_PATH, L"%ls\\%ls", j->dest, j->list[i].rel);
         swprintf(text, MAX_PATH + 32, L"Copying %ls", j->list[i].rel);
         SetDlgItemTextW(j->dlg, IDC_IMPORT_TEXT, text);
         make_dirs(out);
-        h = CreateFileW(out, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        swprintf(part, MAX_PATH + 8, L"%ls.part", out);     /* the old file stays until the new one is whole */
+        h = CreateFileW(part, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (h == INVALID_HANDLE_VALUE) {
             swprintf(j->message, 512, L"%ls could not be written.", out);
             goto done;
         }
         r = stream(j, &j->list[i], h, NULL);
         CloseHandle(h);
+        if (r > 0 && !MoveFileExW(part, out, MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(part);
+            swprintf(j->message, 512, L"%ls could not be replaced. Close the game and try again.", out);
+            goto done;
+        }
         if (r <= 0) {
-            DeleteFileW(out);
+            DeleteFileW(part);
             if (r < 0) {
                 j->result = IMPORT_CANCELLED;
                 wcscpy(j->message, L"Cancelled.");

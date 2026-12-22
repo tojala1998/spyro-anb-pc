@@ -512,8 +512,12 @@ static RECT window_place(void)
     return r;
 }
 
+static int s_background;            /* RECOMP_BACKGROUND: test runs stay behind everything */
+
 static void toggle_fullscreen(HWND h)
 {
+    const UINT quiet = s_background ? SWP_NOACTIVATE | SWP_NOZORDER : 0;
+
     if (!s_fullscreen) {
         HMONITOR mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         MONITORINFO mi = { sizeof mi };
@@ -522,12 +526,12 @@ static void toggle_fullscreen(HWND h)
         SetWindowLongPtrA(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
                      mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
-                     SWP_FRAMECHANGED);
+                     SWP_FRAMECHANGED | quiet);
     } else {
         SetWindowLongPtrA(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         SetWindowPos(h, HWND_NOTOPMOST, s_windowed.left, s_windowed.top,
                      s_windowed.right - s_windowed.left, s_windowed.bottom - s_windowed.top,
-                     SWP_FRAMECHANGED);
+                     SWP_FRAMECHANGED | quiet);
     }
     s_fullscreen = !s_fullscreen;
 }
@@ -687,6 +691,31 @@ static void update_pointer(void)
         SetCursor(hide || mkb_captured() ? NULL : LoadCursor(NULL, IDC_ARROW));
 }
 
+/* F11 and Alt+Enter: from full screen to a window and back to the kind of full
+ * screen it was, also after a restart. */
+static void switch_window(HWND h)
+{
+    if (g_settings.display_mode != DISPLAY_WINDOWED) {
+        MONITORINFO mi = { sizeof mi };
+        g_settings.last_full = g_settings.display_mode;
+        settings_set_str("LastFullscreen", settings_display_name(g_settings.last_full));
+        g_settings.display_mode = DISPLAY_WINDOWED;
+        if (GetMonitorInfoA(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) {
+            const int mw = mi.rcMonitor.right - mi.rcMonitor.left, mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            if (g_settings.window_width > mw * 9 / 10 || g_settings.window_height > mh * 9 / 10) {
+                g_settings.window_width = mw * 2 / 3;       /* a window that fills the screen */
+                g_settings.window_height = mh * 2 / 3;      /* would look like nothing happened */
+                settings_set_int("WindowWidth", g_settings.window_width);
+                settings_set_int("WindowHeight", g_settings.window_height);
+                gpu_apply_window();
+            }
+        }
+    } else
+        g_settings.display_mode = g_settings.last_full;
+    settings_set_str("DisplayMode", settings_display_name(g_settings.display_mode));
+    gpu_apply_display();
+}
+
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_MOUSEMOVE && s_no_pointer)
@@ -710,18 +739,11 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         remember_window_size(h);
         remember_monitor(h);
         return 0;
+    case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
-        if (w == VK_RETURN) {
-            static int last_full = DISPLAY_BORDERLESS;
-            if (l & (1 << 30))          /* held down */
-                return 0;
-            if (g_settings.display_mode != DISPLAY_WINDOWED) {
-                last_full = g_settings.display_mode;
-                g_settings.display_mode = DISPLAY_WINDOWED;
-            } else
-                g_settings.display_mode = last_full;
-            settings_set_str("DisplayMode", settings_display_name(g_settings.display_mode));
-            gpu_apply_display();
+        if (w == (m == WM_KEYDOWN ? VK_F11 : VK_RETURN)) {
+            if (!(l & (1 << 30)))       /* not held down */
+                switch_window(h);
             return 0;
         }
         break;
@@ -903,10 +925,11 @@ static void gpu_init(void)
     s_hwnd = CreateWindowExA(0, wc.lpszClassName, "The Legend of Spyro: A New Beginning",
                              WS_OVERLAPPEDWINDOW, r.left, r.top,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
+    s_background = getenv("RECOMP_BACKGROUND") != NULL;
     if (g_settings.display_mode != DISPLAY_WINDOWED)
         toggle_fullscreen(s_hwnd);
     s_exclusive = g_settings.display_mode == DISPLAY_EXCLUSIVE;
-    if (getenv("RECOMP_BACKGROUND")) {      /* for test runs: behind everything, never in front */
+    if (s_background) {
         SetWindowLongPtrA(s_hwnd, GWL_EXSTYLE, GetWindowLongPtrA(s_hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
         ShowWindow(s_hwnd, SW_SHOWNOACTIVATE);
         SetWindowPos(s_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

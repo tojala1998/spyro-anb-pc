@@ -227,9 +227,13 @@ void add_items()
         sizes++;
 
     s_items.push_back({ TAB_DISPLAY, "Display mode",
-        "How the game sits on your screen. Alt+Enter switches to a window and back.",
+        "How the game sits on your screen. F11 switches to a window and back.",
         LIVE, DISPLAY_COUNT, [](int) { return g_settings.display_mode; },
         [](int, int v) {
+            if (v == DISPLAY_WINDOWED && g_settings.display_mode != DISPLAY_WINDOWED) {
+                g_settings.last_full = g_settings.display_mode;
+                settings_set_str("LastFullscreen", settings_display_name(g_settings.last_full));
+            }
             g_settings.display_mode = v;
             settings_set_str("DisplayMode", settings_display_name(v));
             gpu_apply_display();
@@ -1043,7 +1047,7 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
             open_menu(!s_open);
         return 1;
     }
-    if (!s_open && !s_ask)
+    if ((!s_open && !s_ask) || (m == WM_KEYDOWN && w == VK_F11))
         return 0;
     switch (m) {
     case WM_KEYDOWN:

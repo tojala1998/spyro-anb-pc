@@ -15,6 +15,7 @@
 
 SpyroSettings g_settings = {
     .display_mode   = DISPLAY_BORDERLESS,
+    .last_full      = DISPLAY_BORDERLESS,
     .monitor        = 0,
     .window_width   = 1280,
     .window_height  = 720,
@@ -104,8 +105,10 @@ static const char DEFAULT_FILE[] =
     "\r\n"
     "[Display]\r\n"
     "; Windowed, Borderless (fullscreen, and quick to switch away from) or Exclusive\r\n"
-    "; (fullscreen, and the game has the monitor to itself). Alt+Enter switches.\r\n"
+    "; (fullscreen, and the game has the monitor to itself). F11 or Alt+Enter\r\n"
+    "; switches between a window and the fullscreen mode you used last.\r\n"
     "DisplayMode = Borderless\r\n"
+    "LastFullscreen = Borderless\r\n"
     "; The monitor to open on: 0 is your main one, 1 and up the others. The game\r\n"
     "; writes the one it was on when you closed it.\r\n"
     "Monitor = 0\r\n"
@@ -351,6 +354,8 @@ static void apply(const char *k, const char *v)
                 s_has_mode = 1;
             }
     }
+    else if (!_stricmp(k, "LastFullscreen"))
+        g_settings.last_full = !_stricmp(v, DISPLAY_NAMES[DISPLAY_EXCLUSIVE]) ? DISPLAY_EXCLUSIVE : DISPLAY_BORDERLESS;
     else if (!_stricmp(k, "Fullscreen")) {
         if (!s_has_mode)
             g_settings.display_mode = n ? DISPLAY_BORDERLESS : DISPLAY_WINDOWED;

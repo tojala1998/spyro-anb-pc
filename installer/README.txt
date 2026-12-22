@@ -23,7 +23,7 @@ launcher, where the settings are; Play starts the game. "Play (skip launcher)"
 starts the game straight away with the settings you saved.
 
   F1            settings (L3 and R3 together on a controller)
-  Alt+Enter     window or fullscreen (remembered)
+  F11           window or fullscreen (remembered; Alt+Enter too)
   Start         skip a cutscene, from three seconds in
   PS button     save and quit (it asks first)
   F9            release the mouse (press again to capture it)
@@ -93,7 +93,7 @@ while you play. Most apply at once; the others say "(require restart)". The
 launcher sets them too, and writes spyro.ini beside the game. You can edit it
 by hand:
 
-  Display mode                Windowed, Borderless or Exclusive; Alt+Enter and
+  Display mode                Windowed, Borderless or Exclusive; F11 and
                               resizing the window are remembered
   Monitor                     the game opens on the one you closed it on
   Widescreen                  the game's own 16:9 mode (1) or 4:3 (0)

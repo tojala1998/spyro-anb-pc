@@ -30,6 +30,7 @@ const char *settings_corner_name(int corner);
 
 typedef struct {
     int display_mode;       /* DISPLAY_* */
+    int last_full;          /* the fullscreen DISPLAY_* that F11 goes back to */
     int monitor;            /* the display the game was last on, 0 = the main one */
     int window_width;       /* client area while windowed */
     int window_height;

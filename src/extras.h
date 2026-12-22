@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT -- Copyright (c) 2026 tojala1998. See LICENSE-MIT. */
+/* Choices the original never had: a wider view, no HUD, how much hits hurt,
+ * the controller's light bar, and what happens while the player is in another
+ * window. See extras.c. */
+#ifndef SPYRO_EXTRAS_H
+#define SPYRO_EXTRAS_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* In place of the game's own (redirect.h). */
+void set_perspective(void);             /* the angle the world is seen at */
+void take_damage(void);                 /* Spyro is hit */
+
+/* Before each of the game's updates, on its thread. */
+void extras_update(void);
+/* The game's window was left or come back to. From any thread. */
+void extras_away(int away);
+/* After the settings changed: what applies to a game nobody is looking at. */
+void extras_apply_away(void);
+
+/* A few words on the screen for a few seconds (menu.cpp). From any thread;
+ * the text has to stay where it is. */
+void menu_note(const char *text);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

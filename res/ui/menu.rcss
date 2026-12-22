@@ -275,6 +275,22 @@ fps.poor { color: #ff6b6b; }
 graph { display: block; width: 270dp; height: 70dp; background-color: #ffffff14; }
 #scale { position: absolute; left: 5dp; top: 1dp; font-size: 13dp; }
 
+/* ---- a few words over the game ---- */
+#note {
+    position: absolute;
+    left: 50%;
+    bottom: 60dp;
+    width: 340dp;
+    margin-left: -170dp;
+    height: 40dp;
+    line-height: 40dp;
+    text-align: center;
+    font-size: 20dp;
+    color: #ffc857;
+    border-radius: 8dp;
+    background-color: #0a0614b0;
+}
+
 /* ---- the bottom line ---- */
 #foot {
     display: flex;

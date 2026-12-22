@@ -28,7 +28,9 @@
 #include <RmlUi/Core.h>
 #include "RmlUi_Renderer_DX11.h"
 
+#include "backup.h"
 #include "dev.h"
+#include "extras.h"
 #include "game_link.h"
 #include "menu.h"
 #include "perf.h"
@@ -244,7 +246,32 @@ void save_now();
 void ask_open(int then);
 
 /* What happens once the game has closed. */
-enum { THEN_QUIT, THEN_RESTART, THEN_FILES, THEN_DUBS };
+enum { THEN_QUIT, THEN_RESTART, THEN_FILES, THEN_DUBS, THEN_RESTORE };
+
+const int FILTERS[] = { 0, 2, 4, 8, 16 };
+
+/* From gentle to harsh. */
+const int DAMAGES[DAMAGE_COUNT] = { DAMAGE_QUARTER, DAMAGE_HALF, DAMAGE_NORMAL, DAMAGE_MORE, DAMAGE_DOUBLE };
+const char *const DAMAGE_TEXT[DAMAGE_COUNT] = { "A quarter", "Half", "Normal", "One and a half", "Double" };
+
+int damage_get(int)
+{
+    for (int i = 0; i < DAMAGE_COUNT; i++)
+        if (DAMAGES[i] == g_settings.damage)
+            return i;
+    return 0;
+}
+
+/* The backups of the saves, as they were when the game started. */
+char s_backups[BACKUPS][BACKUP_NAME];
+int s_nbackups, s_backup;
+
+/* "2026-12-22_14.05.09" as "2026-12-22, 14:05". */
+String backup_text(int, int v)
+{
+    String t = s_backups[v];
+    return t.substr(0, 10) + ", " + t.substr(11, 2) + ":" + t.substr(14, 2);
+}
 
 Rml::Vector<Item> s_items;
 
@@ -322,6 +349,17 @@ void add_items()
             };
             return T[v];
         } });
+    s_items.push_back({ TAB_DISPLAY, "Field of view",
+        "A wider view of the levels, in degrees more than the game's own 53 from top to bottom. Cutscenes keep the view they were made for.",
+        LIVE, FIELD_OF_VIEW_MAX / 5 + 1, [](int) { return g_settings.field_of_view / 5; },
+        [](int, int v) { g_settings.field_of_view = v * 5; settings_set_int("FieldOfView", v * 5); },
+        [](int, int v) { return v ? CreateString("+%d°", v * 5) : String("Original"); }, 0, SLIDER });
+    s_items.push_back({ TAB_DISPLAY, "Texture filtering",
+        "Keeps the ground and walls sharp where you see them at a slant. 16x costs next to nothing on a graphics card of the last ten years.",
+        LIVE, (int)(sizeof FILTERS / sizeof *FILTERS),
+        [](int) { for (int i = 0; i < 5; i++) if (FILTERS[i] == g_settings.texture_filter) return i; return 0; },
+        [](int, int v) { g_settings.texture_filter = FILTERS[v]; settings_set_int("TextureFiltering", FILTERS[v]); },
+        [](int, int v) { return v ? CreateString("%dx", FILTERS[v]) : String("Original"); }, 0, PICK });
     s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own 16:9 mode, or the original 4:3 picture.", RESTART, 2,
         [](int) { return g_settings.widescreen; }, [](int, int v) { save_flag(&g_settings.widescreen, "Widescreen", v); },
         [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, CHOICE });
@@ -350,6 +388,16 @@ void add_items()
             return String(T[v]);
         }, 0, CHOICE });
 
+    flag(TAB_INTERFACE, "Health and magic display", "The game's own display in the corner. F10 switches it at any time.", LIVE,
+         [](int) { return (int)!g_settings.hide_hud; },
+         [](int, int v) { g_settings.hide_hud = !v; settings_set_int("HUD", v); });
+    flag(TAB_INTERFACE, "Checkpoint messages", "Says so when you reach one of the extra checkpoints (Game tab).", LIVE,
+         [](int) { return g_settings.checkpoint_notes; },
+         [](int, int v) { save_flag(&g_settings.checkpoint_notes, "CheckpointNotes", v); });
+    s_items.push_back({ TAB_INTERFACE, "Open screenshots folder",
+        "F12 takes a screenshot of the game, without this menu or the performance overlay. They are kept in a folder beside the game.",
+        LIVE, 0, nullptr, [](int, int) { setup_open_shots(); }, nullptr, 0, ACTION });
+
     s_items.push_back({ TAB_GAME, "Button prompts",
         "Whose buttons the game shows. Auto goes by the controller you have connected.", LIVE, PROMPTS_COUNT,
         [](int) { return g_settings.button_prompts; },
@@ -365,6 +413,18 @@ void add_items()
          "puzzle. Off leaves only the game's own.", LIVE,
          [](int) { return g_settings.extra_checkpoints; },
          [](int, int v) { save_flag(&g_settings.extra_checkpoints, "ExtraCheckpoints", v); });
+    s_items.push_back({ TAB_GAME, "Damage to Spyro", "How much health a hit takes, against the game's own.", LIVE, DAMAGE_COUNT,
+        damage_get, [](int, int v) { g_settings.damage = DAMAGES[v]; settings_set_str("Damage", settings_damage_name(g_settings.damage)); },
+        [](int, int v) { return String(DAMAGE_TEXT[v]); }, 0, PICK });
+    s_items.push_back({ TAB_GAME, "When you switch away", "What the game does while you are in another window.", LIVE, AWAY_COUNT,
+        [](int) { return g_settings.when_away; },
+        [](int, int v) { g_settings.when_away = v; settings_set_str("WhenAway", settings_away_name(v)); extras_apply_away(); },
+        [](int, int v) { return String(settings_away_name(v)); }, 0, CHOICE, nullptr,
+        [](int v) -> const char * {
+            static const char *const T[] = { "Goes on as if you were there.", "Goes on without a sound.",
+                "Silent, with the pause menu up. A cutscene plays to its end first." };
+            return T[v];
+        } });
     s_items.push_back({ TAB_GAME, "Language", "The language of the game's text. Auto follows Windows.", RESTART, LANGUAGE_COUNT,
         [](int) { return g_settings.language; },
         [](int, int v) { g_settings.language = v; settings_set_str("Language", settings_language_name(v)); },
@@ -413,6 +473,10 @@ void add_items()
              invert_mouse();
          });
 
+    flag(TAB_CONTROLS, "Controller light bar",
+         "A PlayStation controller's light shows the breath Spyro is using, and blinks red when he is nearly out of health.", LIVE,
+         [](int) { return g_settings.light_bar; },
+         [](int, int v) { save_flag(&g_settings.light_bar, "LightBar", v); });
     s_items.push_back({ TAB_CONTROLS, "Open key bindings file",
         "Opens mkb.ini, where every key and mouse button can be changed. Save the file, then restart the game to use the new keys.",
         LIVE, 0, nullptr, [](int, int) { setup_open_keys(); }, nullptr, 0, ACTION });
@@ -474,6 +538,14 @@ void add_items()
     s_items.push_back({ TAB_QUIT, "Open saves folder",
         "Opens the folder your saves are in, so you can copy them somewhere safe.",
         LIVE, 0, nullptr, [](int, int) { setup_open_saves(); }, nullptr, 0, ACTION });
+    s_nbackups = backup_list(s_backups);
+    if (s_nbackups) {
+        s_items.push_back({ TAB_QUIT, "Backup", "The game copies your saves each time it starts, if they have changed, and keeps the last ten copies.",
+            LIVE, s_nbackups, [](int) { return s_backup; }, [](int, int v) { s_backup = v; }, backup_text, 0, PICK });
+        s_items.push_back({ TAB_QUIT, "Restore this backup",
+            "Starts the game again with all your saves as they were at the time above. The saves you have now are backed up first.",
+            LIVE, 0, nullptr, [](int, int) { ask_open(THEN_RESTORE); }, nullptr, 0, ACTION });
+    }
     s_items.push_back({ TAB_QUIT, "Restart game",
         "Saves first when it can, then starts the game again. Use it after changing a setting that needs a restart.",
         LIVE, 0, nullptr, [](int, int) { ask_open(THEN_RESTART); }, nullptr, 0, ACTION });
@@ -508,7 +580,7 @@ struct Log : Rml::SystemInterface {
 Log s_log;
 RenderInterface_DX11 *s_render;
 Rml::Context *s_context;
-Rml::ElementDocument *s_doc, *s_ask_doc, *s_hud_doc;
+Rml::ElementDocument *s_doc, *s_ask_doc, *s_hud_doc, *s_note_doc;
 int s_state;                        /* 0 not started, 1 up, -1 failed */
 bool s_open, s_rebuild, s_refresh;
 int s_tab, s_sel[TAB_COUNT];
@@ -617,9 +689,9 @@ void save_now()
 /* Closes the game, and starts it again when that was the idea. */
 void leave()
 {
-    static const char *const ARGS[] = { "", "", "/setup-files", "/setup-dubs" };
+    static const char *const ARGS[] = { "", "", "/setup-files", "/setup-dubs", "/restore " };
     if (s_ask_then != THEN_QUIT)
-        setup_restart_after(ARGS[s_ask_then]);
+        setup_restart_after((String(ARGS[s_ask_then]) + (s_ask_then == THEN_RESTORE ? s_backups[s_backup] : "")).c_str());
     gpu_quit();
 }
 
@@ -801,6 +873,31 @@ String or_dash(const char *format, float v)
     return v < 0 ? String("-") : CreateString(format, v);
 }
 
+/* ---- a few words over the game ------------------------------------------- */
+const char *volatile s_note;
+volatile LONG s_note_new;
+DWORD s_note_at;
+const DWORD NOTE_MS = 2600, NOTE_FADE_MS = 500;
+
+/* Whether one is up. */
+bool note()
+{
+    if (InterlockedExchange(&s_note_new, 0))
+        s_note_at = GetTickCount() | 1;
+    const DWORD t = GetTickCount() - s_note_at;
+    if (s_note_at && t >= NOTE_MS)
+        s_note_at = 0;
+    if (!s_note_at || !s_note_doc)
+        return s_note_at != 0;
+    Rml::Element *e = s_note_doc->GetElementById("note");
+    static const char *shown;
+    if (shown != s_note)
+        e->SetInnerRML(shown = s_note);
+    const DWORD left = NOTE_MS - t, in = Rml::Math::Min(t, left);
+    e->SetProperty("opacity", CreateString("%.2f", in < NOTE_FADE_MS ? (float)in / NOTE_FADE_MS : 1.0f));
+    return true;
+}
+
 /* The numbers four times a second, so that they can be read; the graph draws
  * itself every frame. */
 void hud()
@@ -898,7 +995,8 @@ void start(ID3D11Device *dev, int width, int height)
         "<div id=\"body\"><div id=\"list\"></div><div id=\"side\"></div></div>"
         "<div id=\"foot\"></div><div id=\"drop\"></div></div></body></rml>");
     s_ask_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"ask\"></div></body></rml>");
-    if (!s_doc || !s_ask_doc || !s_hud_doc)
+    s_note_doc = s_context->LoadDocumentFromMemory(head + "<body class=\"clear\"><div id=\"note\"></div></body></rml>");
+    if (!s_doc || !s_ask_doc || !s_hud_doc || !s_note_doc)
         return;
     for (Rml::ElementDocument *d : { s_doc, s_ask_doc }) {
         d->AddEventListener("click", &s_click);
@@ -977,8 +1075,8 @@ void refresh_ask()
         "You haven't picked a save slot this time, so <b>nothing will be saved</b>.",
         "You aren't in a level, so there is nothing to save.",
     };
-    static const char *const HEAD[] = { "Quit game?", "Restart game?", "Close the game to copy files?", "Close the game to copy files?" };
-    static const char *const YES[] = { "Quit game", "Restart", "Continue", "Continue" };
+    static const char *const HEAD[] = { "Quit game?", "Restart game?", "Close the game to copy files?", "Close the game to copy files?", "Go back to these saves?" };
+    static const char *const YES[] = { "Quit game", "Restart", "Continue", "Continue", "Restore" };
     String t = String("<h1>") + HEAD[s_ask_then] + "</h1><p>";
     if (s_ask == ASK_SAVING)
         t = "<h1>Saving</h1><p>The game closes as soon as it is done.</p>";
@@ -1189,7 +1287,7 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
             open_menu(!s_open);
         return 1;
     }
-    if ((!s_open && !s_ask) || (m == WM_KEYDOWN && w == VK_F11))
+    if ((!s_open && !s_ask) || (m == WM_KEYDOWN && (w == VK_F11 || w == VK_F12)))
         return 0;
     switch (m) {
     case WM_KEYDOWN:
@@ -1232,6 +1330,12 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
     return 0;
 }
 
+void menu_note(const char *text)
+{
+    s_note = text;
+    InterlockedExchange(&s_note_new, 1);
+}
+
 static void show(Rml::ElementDocument *d, bool on)
 {
     if (d->IsVisible() == on)
@@ -1262,7 +1366,8 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
     }
     poll_pad();
     follow_save();
-    if ((!s_open && !s_ask && !g_settings.overlay) || s_state < 0 || width < 1 || height < 1)
+    const bool noted = note();
+    if ((!s_open && !s_ask && !g_settings.overlay && !noted) || s_state < 0 || width < 1 || height < 1)
         return;
     if (!s_state) {
         start(dev, width, height);
@@ -1310,6 +1415,7 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
         s_rebuild = false;
     }
     show(s_hud_doc, g_settings.overlay != OVERLAY_OFF);
+    show(s_note_doc, noted);
     show(s_doc, s_open);
     show(s_ask_doc, s_ask != ASK_NONE);
     if (s_open && s_refresh) {

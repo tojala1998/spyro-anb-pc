@@ -38,6 +38,15 @@ void settings_set_frame_rate(int rate);
 /* Whether the game may run at another rate than the original's. */
 int settings_frame_rate_unlocked(void);
 
+/* While the player is in another window: the game goes on, goes on silently, or
+ * pauses. */
+enum { AWAY_PLAY, AWAY_MUTE, AWAY_PAUSE, AWAY_COUNT };
+const char *settings_away_name(int what);
+/* What hits take from Spyro. The game's own is the first. */
+enum { DAMAGE_NORMAL, DAMAGE_QUARTER, DAMAGE_HALF, DAMAGE_MORE, DAMAGE_DOUBLE, DAMAGE_COUNT };
+const char *settings_damage_name(int damage);
+#define FIELD_OF_VIEW_MAX 40
+
 typedef struct {
     int display_mode;       /* DISPLAY_* */
     int last_full;          /* the fullscreen DISPLAY_* that F11 goes back to */
@@ -47,11 +56,18 @@ typedef struct {
     int render_height;      /* lines the game is drawn with; 0 = the monitor's */
     int frame_rate;         /* 0 the original's, -1 no limit, or frames per second */
     int vsync;              /* VSYNC_* */
+    int field_of_view;      /* degrees added to the camera's own, 0 to FIELD_OF_VIEW_MAX */
+    int texture_filter;     /* anisotropy: 2, 4, 8 or 16, or 0 for the game's own */
     int widescreen;         /* the game's own 16:9 mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */
     int overlay;            /* OVERLAY_*: the performance numbers on screen */
     int overlay_corner;     /* CORNER_* */
+    int hide_hud;           /* no health and magic on screen */
+    int checkpoint_notes;   /* say so when one of the extra checkpoints is reached */
+    int when_away;          /* AWAY_* */
+    int damage;             /* DAMAGE_* */
+    int light_bar;          /* a PlayStation controller's shows the breath in use */
     int invert_camera_y;    /* pushing the right stick up looks the other way */
     int skip_cutscenes;     /* Start ends any cutscene */
     int extra_checkpoints;  /* more autosaves, and more places to come back to after dying */

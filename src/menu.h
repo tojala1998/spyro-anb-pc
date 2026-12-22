@@ -27,6 +27,7 @@ void gpu_apply_window(void);            /* the size and the monitor */
 int  gpu_monitor_count(void);
 int  gpu_monitor_size(int monitor, int *w, int *h);
 double gpu_frame_rate(void);            /* frames per second aimed for; 0 is no limit */
+void gpu_screenshot(void);              /* of the next frame, without the menu */
 void gpu_quit(void);                    /* closes the game, as its window's X does */
 
 typedef struct {

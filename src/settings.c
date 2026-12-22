@@ -21,7 +21,10 @@ SpyroSettings g_settings = {
     .window_height  = 720,
     .render_height  = 0,
     .vsync          = 0,
+    .texture_filter = 16,
     .widescreen     = 1,
+    .checkpoint_notes = 1,
+    .light_bar      = 1,
     .keyboard_mouse = 1,
     .overlay_corner = CORNER_TOP_LEFT,
     .skip_cutscenes = 1,
@@ -29,6 +32,19 @@ SpyroSettings g_settings = {
     .skip_intros    = 1,
     .language       = LANGUAGE_AUTO,
 };
+
+static const char *const AWAY_NAMES[AWAY_COUNT] = { "Play", "Mute", "Pause" };
+static const char *const DAMAGE_NAMES[DAMAGE_COUNT] = { "Normal", "Quarter", "Half", "More", "Double" };
+
+const char *settings_away_name(int what)
+{
+    return AWAY_NAMES[what >= 0 && what < AWAY_COUNT ? what : AWAY_PLAY];
+}
+
+const char *settings_damage_name(int damage)
+{
+    return DAMAGE_NAMES[damage >= 0 && damage < DAMAGE_COUNT ? damage : DAMAGE_NORMAL];
+}
 
 static const char *const VSYNC_NAMES[VSYNC_COUNT] = { "Off", "On", "VRR", "Even" };
 
@@ -147,6 +163,10 @@ static const char DEFAULT_FILE[] =
     "; Off, On (no tearing, can add a little input lag), VRR (for a G-Sync or FreeSync\r\n"
     "; monitor) or Even (every frame stays on the monitor for equally long).\r\n"
     "VSync = Off\r\n"
+    "; Degrees added to the camera's angle, 0 to 40. Scenes keep their own.\r\n"
+    "FieldOfView = 0\r\n"
+    "; Sharper ground and walls at a slant: 2, 4, 8 or 16, or 0 for the original's.\r\n"
+    "TextureFiltering = 16\r\n"
     "\r\n"
     "[Interface]\r\n"
     "; Performance numbers over the game, each with what the one before it shows:\r\n"
@@ -154,6 +174,10 @@ static const char DEFAULT_FILE[] =
     "PerformanceOverlay = Off\r\n"
     "; Where: TopLeft, TopRight, BottomLeft or BottomRight.\r\n"
     "OverlayPosition = TopLeft\r\n"
+    "; 0 = no health and magic on the screen. F10 switches.\r\n"
+    "HUD = 1\r\n"
+    "; 1 = a few words when one of the extra checkpoints is reached.\r\n"
+    "CheckpointNotes = 1\r\n"
     "\r\n"
     "[Controls]\r\n"
     "; 1 = keyboard and mouse play as player 1, alongside any controller.\r\n"
@@ -167,14 +191,22 @@ static const char DEFAULT_FILE[] =
     "; 1 = the right stick's up and down move the camera the other way around. Left\r\n"
     "; and right are in the game's own options.\r\n"
     "InvertCameraY = 0\r\n"
+    "; 1 = the light bar of a PlayStation controller shows the breath in use, and\r\n"
+    "; blinks red when Spyro is nearly out of health.\r\n"
+    "LightBar = 1\r\n"
     "\r\n"
     "[Game]\r\n"
     "; 1 = Start (Options, or Esc on the keyboard) skips any cutscene. 0 = only the\r\n"
     "; ones the game itself lets you skip, its own way.\r\n"
     "SkipCutscenes = 1\r\n"
-    "; 1 = more autosaves in the first levels, and more places to come back to after\r\n"
+    "; 1 = more autosaves in every level on foot, and more places to come back to after\r\n"
     "; dying: where a fight was won or a puzzle solved. 0 = only the game's own.\r\n"
     "ExtraCheckpoints = 1\r\n"
+    "; What hits take from Spyro: Normal, Quarter, Half, More (one and a half times)\r\n"
+    "; or Double.\r\n"
+    "Damage = Normal\r\n"
+    "; When you switch to another window: Play (the game goes on), Mute or Pause.\r\n"
+    "WhenAway = Play\r\n"
     "; 1 = start at the title screen, without the company logo movies.\r\n"
     "SkipIntros = 1\r\n"
     "; Text language: Auto, English, French, Spanish, German, Italian or Dutch.\r\n"
@@ -198,7 +230,7 @@ static const char DEFAULT_MKB[] =
     ";\r\n"
     "; Each line gives an Xbox controller input up to four keys or mouse\r\n"
     "; buttons, separated by commas. Leave the right side empty to unbind.\r\n"
-    "; Names: A-Z, 0-9, F1-F12 (F9 is taken: it releases the mouse), Space,\r\n"
+    "; Names: A-Z, 0-9, F1-F12 (F1 and F9 to F12 are taken by the port), Space,\r\n"
     "; Enter, Esc, Tab, Backspace, CapsLock, Shift, LShift, RShift, Ctrl, LCtrl,\r\n"
     "; RCtrl, Alt, LAlt, RAlt, Up, Down, Left, Right, Insert, Delete, Home, End,\r\n"
     "; PageUp, PageDown, Num0-Num9, Mouse1 (left), Mouse2 (right), Mouse3\r\n"
@@ -433,6 +465,28 @@ static void apply(const char *k, const char *v)
     }
     else if (!_stricmp(k, "SkipCutscenes"))
         g_settings.skip_cutscenes = n != 0;
+    else if (!_stricmp(k, "FieldOfView"))
+        g_settings.field_of_view = n >= 0 && n <= FIELD_OF_VIEW_MAX ? n : 0;
+    else if (!_stricmp(k, "TextureFiltering"))
+        g_settings.texture_filter = n == 0 || n == 2 || n == 4 || n == 8 || n == 16 ? n : 16;
+    else if (!_stricmp(k, "HUD"))
+        g_settings.hide_hud = n == 0;
+    else if (!_stricmp(k, "CheckpointNotes"))
+        g_settings.checkpoint_notes = n != 0;
+    else if (!_stricmp(k, "LightBar"))
+        g_settings.light_bar = n != 0;
+    else if (!_stricmp(k, "WhenAway")) {
+        int i;
+        for (i = 0; i < AWAY_COUNT; i++)
+            if (!_stricmp(v, AWAY_NAMES[i]))
+                g_settings.when_away = i;
+    }
+    else if (!_stricmp(k, "Damage")) {
+        int i;
+        for (i = 0; i < DAMAGE_COUNT; i++)
+            if (!_stricmp(v, DAMAGE_NAMES[i]))
+                g_settings.damage = i;
+    }
     else if (!_stricmp(k, "InvertCameraY"))
         g_settings.invert_camera_y = n != 0;
     else if (!_stricmp(k, "ExtraCheckpoints"))

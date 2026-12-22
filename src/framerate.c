@@ -17,6 +17,7 @@
 
 #include "recomp/gen/recomp_types.h"
 #include "dev.h"
+#include "extras.h"
 #include "settings.h"
 
 #define DT        0x0039F3C0u   /* seconds since the last frame */
@@ -35,6 +36,7 @@ void gen_00213440(void);
 void gen_00279340(void);
 
 static int s_on;                /* 0 at the original rate: nothing is touched */
+static int s_tick;              /* this frame is one of the 60 a second the original would have had */
 
 /* How long the frame about to be made will be on screen. Frames are shown on a
  * beat, the monitor's or the frame rate limit's, however unevenly the game got
@@ -72,9 +74,11 @@ static float shown_for(float dt)
 void sub_00026030(void)
 {
     const float tick = MEMF(TICK), rope = MEMF(ROPE_STEP);
+    static float s_part;
     float dt;
 
     dev_update();
+    extras_update();
     if (MEM8(IN_STEP))
         MEMF(DT) = shown_for(MEMF(DT));
     if (g_dev_speed != 1)
@@ -87,6 +91,9 @@ void sub_00026030(void)
     }
     if (dt < 0.0005f)
         MEMF(DT) = dt = 0.0005f;
+    s_part += 60 * dt;
+    s_tick = s_part >= 1;
+    s_part -= floorf(s_part);
     MEMF(TICK) = dt;
     MEMF(ROPE_STEP) = 2 * dt;
     gen_00026030();
@@ -208,4 +215,50 @@ void sub_00279340(void)
     MEMF(drag) = powf(was, 60 * MEMF(DT));
     gen_00279340();
     MEMF(drag) = was;
+}
+
+/* An enemy looking for a way round something: it tries a little further to the
+ * side every frame, and starts over after 20. Between the original's frames it
+ * goes on with the side it has. */
+void enemy_avoid(void)
+{
+    void sub_0007B400(void);
+    const uint32_t angle = g_ecx + 0x38C, tries = g_ecx + 0x390;
+    const uint32_t was = MEM32(angle), n = MEM32(tries);
+
+    sub_0007B400();
+    if (s_on && !s_tick && MEM32(tries) == n + 1) {
+        MEM32(angle) = was;
+        MEM32(tries) = n;
+    }
+}
+
+/* Something that spins up to its speed, by so much a frame. */
+void game_spin_update(void)
+{
+    void sub_001A11C0(void);
+    const uint32_t step = g_ecx + 0xE8;
+    const float was = MEMF(step);
+
+    if (s_on)
+        MEMF(step) = was * 60 * MEMF(DT);
+    sub_001A11C0();
+    if (s_on)
+        MEMF(step) = was;
+}
+
+/* An effect of four parts, each growing by 0.02 a frame. */
+void game_grow_update(void)
+{
+    void sub_00135690(void);
+    const uint32_t part = g_ecx + 0x94;
+    float was[4];
+    int i;
+
+    for (i = 0; i < 4; i++)
+        was[i] = MEMF(part + i * 0x28);
+    sub_00135690();
+    for (i = 0; s_on && i < 4; i++)
+        if (fabsf(MEMF(part + i * 0x28) - was[i] - 0.02f) < 1e-4f)
+            MEMF(part + i * 0x28) = was[i] + 0.02f * 60 * MEMF(DT);
 }

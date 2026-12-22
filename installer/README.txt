@@ -24,7 +24,9 @@ files aren't there yet, it asks for them first. "Game files and repair"
 reinstalls them, adds the PS2 voices, or resets the settings.
 
   F1            settings (L3 and R3 together on a controller)
+  F10           hide or show the health and magic display
   F11           window or fullscreen (remembered; Alt+Enter too)
+  F12           screenshot, into the screenshots folder beside the game
   Start         skip a cutscene, from three seconds in
   PS button     save and quit (it asks first)
   F9            release the mouse (press again to capture it)
@@ -104,11 +106,21 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   VSync                       On: no tearing, slightly more input lag. VRR: for
                               a G-Sync or FreeSync monitor. Even: every frame
                               stays on screen for equally long
+  Field of view               up to 40 degrees wider than the original
+  Texture filtering           keeps the ground sharp in the distance
   Performance overlay         from an fps counter to a full view with a graph
+  Health and magic display    on (1) or off (0); F10 too
+  Checkpoint messages         a short note when one of the extra checkpoints
+                              is set
   Skip cutscenes with Start   on (1) or off (0)
   Extra checkpoints           more autosaves, and closer places to come back
-                              to after dying, in the swamp and ice levels
+                              to after dying, in every level on foot
+  Damage to Spyro             Normal (the original), a quarter, half, one and a
+                              half times or double
+  When you switch away        keep playing, go quiet, or pause
   Invert camera up and down   for the right stick
+  Controller light bar        the colour of Spyro's breath, on a PlayStation
+                              controller
   Skip intro movies           straight to the title screen
   Language                    English, French, Spanish, German, Italian or
                               Dutch; Auto follows Windows
@@ -124,6 +136,11 @@ Saves
 
 Saves are kept in %LOCALAPPDATA%\xboxrecomp (F1, Save & Quit, Open saves
 folder). Uninstalling leaves them alone.
+
+When the game starts, it copies them to the Backups folder in there if they have
+changed since the last copy, and keeps the ten newest copies. To go back to one,
+choose it under Backup in F1, Save & Quit, then Restore this backup. The game
+restarts, and backs up the saves you had first.
 
 
 If something goes wrong

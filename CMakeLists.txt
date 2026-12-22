@@ -103,6 +103,9 @@ set(GAME_SOURCES
     src/gpu_vsh.c
     src/game_link.c
     src/framerate.c
+    src/extras.c
+    src/backup.c
+    src/shot.c
     src/dev.c
     src/perf.c
     src/settings.c
@@ -133,7 +136,7 @@ set_source_files_properties(${GEN}/recomp_0035.c PROPERTIES COMPILE_DEFINITIONS 
 set_source_files_properties(${GEN}/recomp_0037.c PROPERTIES COMPILE_DEFINITIONS sub_0022A5D0=gen_0022A5D0)
 set_source_files_properties(${GEN}/recomp_0045.c PROPERTIES COMPILE_DEFINITIONS sub_00279340=gen_00279340)
 
-set_source_files_properties(${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/kickoff.h)
+set_source_files_properties(${GEN}/recomp_0006.c ${GEN}/recomp_0011.c ${GEN}/recomp_0022.c ${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/redirect.h)
 
 add_executable(${PROJECT_NAME} WIN32
     ${GAME_SOURCES}
@@ -164,6 +167,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
     shcore
+    windowscodecs
     comctl32
     bcrypt
     ole32

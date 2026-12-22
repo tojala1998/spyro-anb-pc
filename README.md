@@ -38,10 +38,12 @@ The first time it starts, the game asks where your copy of the game is. Windows
   for Sony and Nintendo pads, or set under Button prompts).
 - **F1**, or **L3 + R3** on a controller, opens the settings over the game:
   display mode (windowed, borderless or exclusive), monitor, render resolution
-  (up to 5120x2880), frame rate, VSync, button prompts,
-  the performance overlay, skipping cutscenes, extra checkpoints, inverting the camera, keyboard and mouse, and what every
-  PlayStation button does. Those apply at once. Widescreen, language, skipping the logo movies, console region and the
-  log need a restart, and say so; **Restart game** is in the same menu.
+  (up to 5120x2880), frame rate, VSync, field of view, texture filtering,
+  button prompts, the performance overlay, skipping cutscenes, extra
+  checkpoints, inverting the camera, keyboard and mouse, and what every
+  PlayStation button does. Those apply at once. Widescreen, language, skipping
+  the logo movies, console region and the log need a restart, and say so;
+  **Restart game** is in the same menu.
 - **Any frame rate:** the Xbox's 60, presets up to 240, your own number, or no
   limit. The game keeps its speed. VSync can be off, on, **VRR** (stays inside a
   G-Sync or FreeSync monitor's range) or **Even frames** (every frame is on
@@ -56,6 +58,17 @@ The first time it starts, the game asks where your copy of the game is. Windows
 - **More checkpoints** in every level on foot: a dozen more autosaves, and dying
   brings you back to the last big fight you won or puzzle you solved.
 - **Shorter loading:** a level loads in less than half the time.
+- **A wider view**, up to 40 degrees more, and sharper textures at a distance.
+- **F12** takes a screenshot of the game without the menu or overlay, and
+  **F10** hides the health and magic display for a clean picture.
+- **Backups of your saves**, made when the game starts if they have changed
+  since the last one. The ten newest are kept, and Save & Quit can go back to
+  any of them.
+- **Damage to Spyro** can be a quarter, half, one and a half times or double.
+  Normal is the original game.
+- **When you switch away** the game can keep playing, go quiet, or pause.
+- The light bar of a PlayStation controller takes the colour of Spyro's breath,
+  and flashes red when he is badly hurt.
 - **A Developer tab** in the F1 menu: go to any part of any level without
   touching your save, god mode, endless magic and fury, game speed, every move
   unlocked, and a checkpoint wherever you stand.
@@ -134,7 +147,10 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - the menu, quit prompt and overlay: `src/menu.cpp`, `src/menu.h`, `res/ui/menu.rcss`
 - the performance numbers: `src/perf.c`, `src/perf.h`
 - saving, checkpoints, cutscene skipping and the camera: `src/game_link.c`, `src/game_link.h`
-- frame rates: `src/framerate.c`, `src/kickoff.h`
+- frame rates: `src/framerate.c`, `src/redirect.h`
+- field of view, damage, the light bar and switching away: `src/extras.c`, `src/extras.h`
+- screenshots: `src/shot.c`, `src/shot.h`
+- backups of the saves: `src/backup.c`, `src/backup.h`
 - the Developer tab and the pause menu: `src/dev.c`, `src/dev.h`
 
 `src/setup.c`, `src/import.c` and `src/dubs.c` come from the original port's

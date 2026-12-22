@@ -40,6 +40,20 @@ void game_send(void);
 void game_spyro_update(void);
 void game_respawn(void);
 
+/* Two effects that count frames (framerate.c). */
+#define GAME_SPIN_UPDATE     0x001A11C0u
+#define GAME_GROW_UPDATE     0x00135690u
+void game_spin_update(void);
+void game_grow_update(void);
+
+/* A scene has the camera. On the game's thread only. */
+int game_in_scene(void);
+
+/* Health and magic being drawn (extras.c), and Spyro's update there. */
+#define GAME_HUD_DRAW        0x0022D810u
+void game_hud_draw(void);
+void extras_spyro_update(void);
+
 /* The pause menu coming up (dev.c). */
 #define GAME_PAUSE_SHOWN     0x00232F60u
 void game_pause_shown(void);

@@ -2,6 +2,8 @@
 #ifndef SPYRO_SETUP_H
 #define SPYRO_SETUP_H
 
+#include <wchar.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,7 +25,12 @@ void setup_relaunch(void);
 /* For the settings menu. Each opens its window from a thread of its own. */
 void setup_open_saves(void);
 void setup_open_keys(void);
+void setup_open_shots(void);
 int setup_has_dubs(void);
+
+/* Where the saves are, and where screenshots go: MAX_PATH characters. */
+int setup_saves_dir(wchar_t *dir);
+void setup_shots_dir(wchar_t *dir);
 
 #ifdef __cplusplus
 }

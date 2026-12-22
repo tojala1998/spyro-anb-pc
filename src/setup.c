@@ -8,6 +8,7 @@
  *   /setup-dubs          the same for the PS2 disc
  *   /import <source>     for the installer: copies and exits with the IMPORT_ code
  *   /import-dubs <source>  the same with the DUBS_ code
+ *   /restore <backup>    puts a backup of the saves back (backup.c), then starts the game
  *   /after <process id>  waits for that process to end first
  *
  * After any of these windows the game starts in a new process. The game needs
@@ -23,6 +24,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 
+#include "backup.h"
 #include "dubs.h"
 #include "import.h"
 #include "setup.h"
@@ -99,17 +101,38 @@ static void open_path(const wchar_t *path)
         CloseHandle(t);
 }
 
-void setup_open_saves(void)
+int setup_saves_dir(wchar_t *dir)
 {
-    wchar_t dir[MAX_PATH], udata[MAX_PATH];
     DWORD n = GetEnvironmentVariableW(L"RECOMP_SAVE_DIR", dir, MAX_PATH);
 
     if (!n || n >= MAX_PATH) {
         n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
         if (!n || n >= MAX_PATH - 16)
-            return;
+            return 0;
         wcscat(dir, L"\\xboxrecomp");
     }
+    return 1;
+}
+
+void setup_shots_dir(wchar_t *dir)
+{
+    beside_exe(dir, L"screenshots");
+}
+
+void setup_open_shots(void)
+{
+    wchar_t dir[MAX_PATH];
+    setup_shots_dir(dir);
+    CreateDirectoryW(dir, NULL);
+    open_path(dir);
+}
+
+void setup_open_saves(void)
+{
+    wchar_t dir[MAX_PATH], udata[MAX_PATH];
+
+    if (!setup_saves_dir(dir))
+        return;
     swprintf(udata, MAX_PATH, L"%ls\\UDATA", dir);
     if (GetFileAttributesW(udata) != INVALID_FILE_ATTRIBUTES)
         open_path(udata);
@@ -272,7 +295,9 @@ int setup_run(const char *found, int *code)
                 WaitForSingleObject(p, 30000);
                 CloseHandle(p);
             }
-        } else if (!_wcsicmp(argv[i], L"/import") && more)
+        } else if (!_wcsicmp(argv[i], L"/restore") && more)
+            backup_restore(argv[++i]);
+        else if (!_wcsicmp(argv[i], L"/import") && more)
             import = argv[++i];
         else if (!_wcsicmp(argv[i], L"/import-dubs") && more)
             dubs = argv[++i];

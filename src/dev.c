@@ -9,6 +9,7 @@
  * written on the way can touch the save.
  */
 #include <windows.h>
+#include <xinput.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -30,8 +31,10 @@
 #define INVINCIBLE      0x003B37CCu
 #define ENDLESS_MAGIC   0x003B37CDu
 #define SPYRO           0x003B3454u
+#define PAUSED          0x003B37ADu
 #define RET             0x00026030u
 
+void xbox_InputPress(WORD buttons, DWORD ms);           /* the runtime's */
 void sub_0002F160(void);                /* a section by its name */
 void sub_0002F6D0(void);                /* go to it */
 void sub_0014B090(void);                /* progress back to a new game's */
@@ -54,6 +57,8 @@ float g_dev_speed = 1;
 
 static volatile LONG s_asked;           /* what + 1 */
 static int s_level, s_section, s_session;
+static int s_waited;                    /* updates, for the pause menu to close */
+static int s_there, s_left;            /* the level came up; and was left for the main menu */
 static const char *volatile s_said = "";
 static uint8_t s_progress[PROGRESS_SIZE];
 static uint32_t s_slot;
@@ -115,6 +120,7 @@ static void go_to(int level, int section)
         s_slot = MEM32(SAVE_SLOT);
         s_session = 1;
     }
+    s_there = s_left = 0;
     MEM32(SAVE_SLOT) = 0;
     MEM8(PLAYTHROUGH) = 0;
     MEM8(SKIP_OPENING) = 1;
@@ -164,7 +170,7 @@ static void go_back(void)
     }
     MEM8(SKIP_OPENING) = 1;
     MEM32(SAVE_SLOT) = s_slot;
-    s_session = 0;
+    s_session = s_there = s_left = 0;
 }
 
 void dev_update(void)
@@ -175,8 +181,11 @@ void dev_update(void)
     const int playing = state == 7, menus = state == 5;
     int what;
 
-    if (s_session && playing && MEM32(SAVE_SLOT))       /* the player loaded or saved a game */
-        s_session = 0;
+    /* Over once the player loads or saves a game, or starts one from the main menu. */
+    s_left |= s_there && menus;
+    s_there |= s_session && playing;
+    if (s_session && playing && (MEM32(SAVE_SLOT) || s_left) && !s_asked)
+        s_session = s_there = s_left = 0;
     if (g_dev_on[DEV_GOD] || was[DEV_GOD])
         MEM8(INVINCIBLE) = (uint8_t)(was[DEV_GOD] = g_dev_on[DEV_GOD]);
     if (g_dev_on[DEV_MAGIC] || was[DEV_MAGIC])
@@ -186,6 +195,14 @@ void dev_update(void)
 
     if (!s_asked || MEM32(SAVE_STATE))                  /* let a save finish first */
         return;
+    /* The pause menu would stay up over the new place. Start closes it. */
+    if (playing && MEM8(PAUSED) && (s_asked == DEV_GO + 1 || s_asked == DEV_BACK + 1 || s_asked == DEV_RESPAWN + 1)) {
+        if (!s_waited)
+            xbox_InputPress(XINPUT_GAMEPAD_START, 120);
+        if (++s_waited < 240)
+            return;
+    }
+    s_waited = 0;
     what = (int)InterlockedExchange(&s_asked, 0) - 1;
     if (what < 0)
         return;

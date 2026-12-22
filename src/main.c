@@ -40,6 +40,7 @@
 #include <xbox/xboxrecomp.h>
 
 #include "text_pc.h"
+#include "backup.h"
 #include "settings.h"
 #include "setup.h"
 #include "version.h"
@@ -489,6 +490,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     setup_log();
     SetUnhandledExceptionFilter(crash_filter);
     settings_ensure_mkb();
+    backup_make();
     if (!getenv("RECOMP_MKB"))
         _putenv_s("RECOMP_MKB", g_settings.keyboard_mouse ? "1" : "0");
     /* The game reads widescreen from the console's video flags (XGetVideoFlags). */

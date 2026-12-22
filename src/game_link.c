@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "recomp/gen/recomp_types.h"
+#include "extras.h"
 #include "game_link.h"
 #include "settings.h"
 
@@ -271,7 +272,7 @@ void sub_00152130(void);                /* whether a scene has the camera */
 #define STILL_TIME      0.5f            /* seconds */
 #define FRAME_TIME      0x0039F3C0u     /* seconds since the last frame */
 
-static struct { uint32_t cp; int due; float still, y; } s_mark;     /* asked for, not yet set */
+static struct { uint32_t cp; int due, quiet; float still, y; } s_mark;  /* asked for, not yet set */
 static struct { uint32_t cp; float pos[4], axes[12]; } s_back;      /* the last one set */
 
 void game_script(const char *line)
@@ -338,6 +339,7 @@ void game_send(void)
         else {
             s_mark.cp = word(CHECKPOINT);
             s_mark.due = s_mark.cp != 0;
+            s_mark.quiet = 0;
             s_mark.still = 0;
         }
         break;
@@ -362,6 +364,7 @@ int game_checkpoint_here(void)
 {
     s_mark.cp = word(CHECKPOINT);
     s_mark.still = STILL_TIME;
+    s_mark.quiet = 1;                   /* the menu says so */
     s_mark.due = s_mark.cp != 0;
     return s_mark.due;
 }
@@ -393,30 +396,43 @@ static void go_to_checkpoint(uint32_t self)
     g_eax = eax;
 }
 
+int game_in_scene(void)
+{
+    const uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, cameras = word(CAMERAS);
+    int busy = 0;
+
+    if (cameras) {
+        g_ecx = cameras;
+        PUSH32(g_esp, 0x0014DD00u);
+        sub_00152130();
+        busy = (g_eax & 0xFF) != 0;
+    }
+    g_eax = eax;
+    g_ecx = ecx;
+    g_edx = edx;
+    return busy;
+}
+
 /* Every frame of Spyro's. A moment often comes with Spyro in the air, a scene
  * to watch or a jump to another place, so the spot is taken once he has stood
  * at one height for half a second with the player in control. */
 void game_spyro_update(void)
 {
     const uint32_t self = g_ecx;
-    uint32_t m, eax;
+    uint32_t m;
     int busy;
 
     sub_0014DBE0();
     if (InterlockedExchange(&s_return, 0))
         go_to_checkpoint(self);
+    extras_spyro_update();
     if (!s_mark.due)
         return;
     if (word(CHECKPOINT) != s_mark.cp) {        /* touched another: that one is newer */
         s_mark.due = 0;
         return;
     }
-    eax = g_eax;
-    g_ecx = word(CAMERAS);
-    PUSH32(g_esp, 0x0014DD00u);
-    sub_00152130();
-    busy = (g_eax & 0xFF) != 0;
-    g_eax = eax;
+    busy = game_in_scene();
     m = word(self + PROP_MATRIX);
     if (busy || !m || word(word(GAME_STATE)) != IN_GAME || !on_ground(self) || MEMF(m + 0x34) - s_mark.y > 1.0f
         || MEMF(m + 0x34) - s_mark.y < -1.0f) {
@@ -428,6 +444,8 @@ void game_spyro_update(void)
     if (s_mark.still < STILL_TIME)
         return;
     s_mark.due = 0;
+    if (g_settings.checkpoint_notes && !s_mark.quiet)
+        menu_note("Checkpoint reached");
     s_back.cp = s_mark.cp;
     memcpy(s_back.axes, AT(m), sizeof s_back.axes);
     memcpy(s_back.pos, AT(m + 0x30), sizeof s_back.pos);

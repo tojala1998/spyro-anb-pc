@@ -23,11 +23,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "kernel/nv2a_backend.h"
+#include "extras.h"
 #include "settings.h"
 #include "setup.h"
 #include "menu.h"
 #include "perf.h"
 #include "prompts.h"
+#include "shot.h"
 
 extern void xbox_FileWritesSettle(DWORD quiet_ms, DWORD max_ms);
 extern int mkb_enabled(void);
@@ -734,6 +736,9 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         xbox_FileWritesSettle(1500, 8000);
         setup_relaunch();
         ExitProcess(0);
+    case WM_ACTIVATEAPP:
+        extras_away(!w);
+        break;
     case WM_SIZE:
         s_resize = 1;
         return 0;
@@ -743,6 +748,15 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        if (w == VK_F12 || (w == VK_F10 && !(GetKeyState(VK_SHIFT) & 0x8000))) {
+            if (!(l & (1 << 30)) && w == VK_F12)
+                gpu_screenshot();
+            else if (!(l & (1 << 30))) {
+                g_settings.hide_hud = !g_settings.hide_hud;
+                settings_set_int("HUD", !g_settings.hide_hud);
+            }
+            return 0;
+        }
         if (w == (m == WM_KEYDOWN ? VK_F11 : VK_RETURN)) {
             if (!(l & (1 << 30)))       /* not held down */
                 switch_window(h);
@@ -762,6 +776,63 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcA(h, m, w, l);
 }
 
+/* The window's picture so far as malloc'd 0xXXRRGGBB, or NULL. */
+static uint32_t *read_back(uint32_t *w, uint32_t *h)
+{
+    ID3D11Texture2D *bb, *st;
+    D3D11_TEXTURE2D_DESC d;
+    D3D11_MAPPED_SUBRESOURCE m;
+    uint32_t *out = NULL, x, y;
+
+    if (FAILED(IDXGISwapChain1_GetBuffer(s_swap, 0, &IID_ID3D11Texture2D, (void **)&bb)))
+        return NULL;
+    ID3D11Texture2D_GetDesc(bb, &d);
+    d.Usage = D3D11_USAGE_STAGING;
+    d.BindFlags = 0;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    d.MiscFlags = 0;
+    if (SUCCEEDED(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &st))) {
+        ID3D11DeviceContext_CopyResource(s_ctx, (ID3D11Resource *)st, (ID3D11Resource *)bb);
+        if (SUCCEEDED(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)st, 0, D3D11_MAP_READ, 0, &m))) {
+            const int rgba = d.Format == DXGI_FORMAT_R8G8B8A8_UNORM || d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+            out = (uint32_t *)malloc((size_t)d.Width * d.Height * 4);
+            for (y = 0; out && y < d.Height; y++) {
+                const uint32_t *row = (const uint32_t *)((const uint8_t *)m.pData + (size_t)y * m.RowPitch);
+                for (x = 0; x < d.Width; x++) {
+                    uint32_t p = row[x];
+                    if (rgba)
+                        p = (p & 0xFF00FF00u) | (p >> 16 & 0xFF) | (p & 0xFF) << 16;
+                    out[(size_t)y * d.Width + x] = p | 0xFF000000u;
+                }
+            }
+            *w = d.Width;
+            *h = d.Height;
+            ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)st, 0);
+        }
+        ID3D11Texture2D_Release(st);
+    }
+    ID3D11Texture2D_Release(bb);
+    return out;
+}
+
+static volatile LONG s_shot;
+
+void gpu_screenshot(void)
+{
+    InterlockedExchange(&s_shot, 1);
+}
+
+static void screenshot(void)
+{
+    uint32_t *p, w, h;
+
+    if (!InterlockedExchange(&s_shot, 0))
+        return;
+    p = read_back(&w, &h);
+    if (p)
+        shot_save(p, w, h);
+}
+
 /* DBG: RECOMP_SHOT=<prefix> RECOMP_SHOT_AT=<s>,<s>... saves the presented
  * frame as <prefix>-<s>.bmp at those seconds after the first frame. A screen
  * grab of the window needs it on top; this does not. */
@@ -771,12 +842,9 @@ static void dbg_shot(void)
     static int init, next;
     static int at[16], nat;
     static DWORD t0;
-    ID3D11Texture2D *bb, *st;
-    D3D11_TEXTURE2D_DESC d;
-    D3D11_MAPPED_SUBRESOURCE m;
     char path[MAX_PATH];
+    uint32_t *p, w, h;
     FILE *f;
-    uint32_t y, x;
 
     if (!init) {
         const char *e = getenv("RECOMP_SHOT_AT");
@@ -792,47 +860,25 @@ static void dbg_shot(void)
     }
     if (!prefix || next >= nat || GetTickCount() - t0 < (DWORD)at[next] * 1000)
         return;
-    if (FAILED(IDXGISwapChain1_GetBuffer(s_swap, 0, &IID_ID3D11Texture2D, (void **)&bb)))
+    p = read_back(&w, &h);
+    if (!p)
         return;
-    ID3D11Texture2D_GetDesc(bb, &d);
-    d.Usage = D3D11_USAGE_STAGING;
-    d.BindFlags = 0;
-    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    d.MiscFlags = 0;
-    if (SUCCEEDED(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &st))) {
-        ID3D11DeviceContext_CopyResource(s_ctx, (ID3D11Resource *)st, (ID3D11Resource *)bb);
-        if (SUCCEEDED(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)st, 0, D3D11_MAP_READ, 0, &m))) {
-            snprintf(path, sizeof path, "%s-%d.bmp", prefix, at[next]);
-            f = fopen(path, "wb");
-            if (f) {
-                uint8_t hd[54] = { 'B', 'M' };
-                int rgba = d.Format == DXGI_FORMAT_R8G8B8A8_UNORM || d.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-                *(uint32_t *)(hd + 2) = 54 + d.Width * d.Height * 4;
-                *(uint32_t *)(hd + 10) = 54;
-                *(uint32_t *)(hd + 14) = 40;
-                *(int32_t *)(hd + 18) = (int32_t)d.Width;
-                *(int32_t *)(hd + 22) = -(int32_t)d.Height;
-                *(uint16_t *)(hd + 26) = 1;
-                *(uint16_t *)(hd + 28) = 32;
-                fwrite(hd, 1, sizeof hd, f);
-                for (y = 0; y < d.Height; y++) {
-                    uint32_t *row = (uint32_t *)((uint8_t *)m.pData + (size_t)y * m.RowPitch);
-                    for (x = 0; x < d.Width; x++) {
-                        uint32_t p = row[x];
-                        if (rgba)
-                            p = (p & 0xFF00FF00u) | (p >> 16 & 0xFF) | (p & 0xFF) << 16;
-                        p |= 0xFF000000u;
-                        fwrite(&p, 4, 1, f);
-                    }
-                }
-                fclose(f);
-            }
-            ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)st, 0);
-        }
-        ID3D11Texture2D_Release(st);
+    snprintf(path, sizeof path, "%s-%d.bmp", prefix, at[next++]);
+    f = fopen(path, "wb");
+    if (f) {
+        uint8_t hd[54] = { 'B', 'M' };
+        *(uint32_t *)(hd + 2) = 54 + w * h * 4;
+        *(uint32_t *)(hd + 10) = 54;
+        *(uint32_t *)(hd + 14) = 40;
+        *(int32_t *)(hd + 18) = (int32_t)w;
+        *(int32_t *)(hd + 22) = -(int32_t)h;
+        *(uint16_t *)(hd + 26) = 1;
+        *(uint16_t *)(hd + 28) = 32;
+        fwrite(hd, 1, sizeof hd, f);
+        fwrite(p, 4, (size_t)w * h, f);
+        fclose(f);
     }
-    ID3D11Texture2D_Release(bb);
-    next++;
+    free(p);
 }
 
 static void make_back_view(void)
@@ -1774,8 +1820,10 @@ static ID3D11SamplerState *get_sampler(const Nv2aTexture *t)
 {
     uint32_t mag = (t->filter >> 24) & 0xF, min = (t->filter >> 16) & 0xFF;
     uint32_t mips = t->levels > 1;
-    uint32_t k[6] = { t->addr_u, t->addr_v, mag, min, mips, 0 };
-    ID3D11SamplerState *o = (ID3D11SamplerState *)state_find(s_samplers, s_nsampler, k, 5);
+    /* Only for textures the game itself smooths, and has smaller copies of. */
+    const uint32_t aniso = mips && mag == 2 && min >= 4 && min <= 6 ? (uint32_t)g_settings.texture_filter : 0;
+    uint32_t k[6] = { t->addr_u, t->addr_v, mag, min, mips, aniso };
+    ID3D11SamplerState *o = (ID3D11SamplerState *)state_find(s_samplers, s_nsampler, k, 6);
     D3D11_SAMPLER_DESC d;
     int lmag = mag == 2, lmin = min == 2 || min == 4 || min == 6, lmip = min == 5 || min == 6;
 
@@ -1783,6 +1831,10 @@ static ID3D11SamplerState *get_sampler(const Nv2aTexture *t)
         return o;
     memset(&d, 0, sizeof d);
     d.Filter = (D3D11_FILTER)((lmin ? 0x10 : 0) | (lmag ? 0x04 : 0) | (lmip ? 0x01 : 0));
+    if (aniso) {
+        d.Filter = D3D11_FILTER_ANISOTROPIC;
+        d.MaxAnisotropy = aniso;
+    }
     d.AddressU = addr_mode(t->addr_u);
     d.AddressV = addr_mode(t->addr_v);
     d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -2984,6 +3036,7 @@ static void gpu_flip(void)
         ID3D11DeviceContext_Draw(s_ctx, 3, 0);
         unbind_srvs();
     }
+    screenshot();                       /* without the menu and the overlay */
     menu_frame(s_dev, s_back_rtv, rc.right, rc.bottom);
     dbg_shot();
     perf_level(g_settings.overlay >= OVERLAY_FULL ? 2 : g_settings.overlay != OVERLAY_OFF);

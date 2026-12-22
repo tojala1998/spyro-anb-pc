@@ -99,6 +99,12 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_send;
     if (xbox_va == GAME_RESPAWN)
         return game_respawn;
+    if (xbox_va == GAME_SPIN_UPDATE)
+        return game_spin_update;
+    if (xbox_va == GAME_GROW_UPDATE)
+        return game_grow_update;
+    if (xbox_va == GAME_HUD_DRAW)
+        return game_hud_draw;
     if (xbox_va == GAME_PAUSE_SHOWN)
         return game_pause_shown;
     if (xbox_va == GAME_CAMERA_ADJUST)

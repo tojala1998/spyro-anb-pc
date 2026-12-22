@@ -9,11 +9,14 @@
 #ifndef SPYRO_SETTINGS_H
 #define SPYRO_SETTINGS_H
 
+#define SETTINGS_MAX_SCALE 6       /* 3840x2880: covers a 4K monitor */
+
 typedef struct {
     int fullscreen;         /* borderless, on the window's monitor */
+    int monitor;            /* the display the game was last on, in Windows' order from 0 */
     int window_width;       /* client area while windowed */
     int window_height;
-    int render_scale;       /* times the game's 640x480, 1-4; 0 = fit the monitor */
+    int render_scale;       /* times the game's 640x480, 1-6; 0 = fit the monitor */
     int vsync;              /* wait for the display's refresh to present */
     int widescreen;         /* the game's own 16:9 mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
@@ -51,5 +54,10 @@ void settings_set_str(const char *key, const char *value);
 void settings_ensure_mkb(void);
 void settings_set_mkb(const char *key, const char *value);
 double settings_get_mkb(const char *key, double dflt);
+
+/* controller.ini, the PlayStation button layout, written with the one above. */
+void settings_set_pad(const char *button, const char *value);
+/* What a fresh controller.ini maps a button to. Returns 0 when it has none. */
+int settings_default_pad(const char *button, char *out, size_t cap);
 
 #endif

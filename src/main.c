@@ -483,6 +483,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /* spyro.ini beside the .exe. The input layer reads its switch from the
      * environment, so the setting goes there unless a test run already set it. */
     exe_dir_init();
+    /* Real pixels: without this Windows draws the window smaller and stretches
+     * it on a display set to more than 100%, which blurs the whole picture. */
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     settings_load();
     setup_log();
     SetUnhandledExceptionFilter(crash_filter);

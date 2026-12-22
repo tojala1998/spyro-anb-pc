@@ -3,6 +3,12 @@
 
 1 ICON "../res/spyro.ico"
 
+/* The settings menu (menu.cpp). */
+UI_STYLE     RCDATA "../res/ui/menu.rcss"
+UI_FONT      RCDATA "../res/ui/AlegreyaSans-Regular.ttf"
+UI_FONT_BOLD RCDATA "../res/ui/AlegreyaSans-Bold.ttf"
+UI_FONT_HEAD RCDATA "../res/ui/Cinzel.ttf"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION SPYRO_PORT_VERSION_RC
  PRODUCTVERSION SPYRO_PORT_VERSION_RC

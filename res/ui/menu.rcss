@@ -1,0 +1,219 @@
+/* The look of the in-game settings menu (src/menu.cpp). Built into the .exe.
+ * Sizes are in dp: 1280x720 of them fill the window at any resolution. */
+body {
+    display: block;
+    width: 100%;
+    height: 100%;
+    font-family: Alegreya Sans;
+    font-size: 19dp;
+    color: #ece6f7;
+    background-color: #0a061480;
+}
+
+div { display: block; }
+
+#panel {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1120dp;
+    height: 640dp;
+    margin-left: -560dp;
+    margin-top: -320dp;
+    border: 1dp #7d5cc4;
+    border-radius: 10dp;
+    decorator: linear-gradient(170deg, #2a1a4ef4, #150d29f7);
+    overflow: hidden;
+}
+
+/* ---- tabs ---- */
+#tabs {
+    display: flex;
+    height: 62dp;
+    padding: 0 22dp;
+    border-bottom: 1dp #7d5cc4;
+    background-color: #00000040;
+    font-family: Cinzel;
+    font-size: 19dp;
+}
+
+tab {
+    display: block;
+    padding: 0 24dp;
+    line-height: 60dp;
+    color: #a79bc4;
+    border-bottom: 3dp transparent;
+    cursor: pointer;
+}
+tab:hover { color: #ffffff; }
+tab.on {
+    color: #ffc857;
+    border-bottom-color: #ffa62b;
+}
+#tabs .edge {
+    display: block;
+    line-height: 60dp;
+    font-family: Alegreya Sans;
+    font-size: 15dp;
+    color: #8d80ad;
+}
+
+/* ---- the two panes ---- */
+#body {
+    display: flex;
+    height: 530dp;
+}
+#list {
+    width: 640dp;
+    height: 530dp;
+    padding: 14dp 10dp 14dp 14dp;
+    border-right: 1dp #7d5cc466;
+    overflow: hidden auto;
+    box-sizing: border-box;
+}
+#side {
+    flex: 1;
+    height: 530dp;
+    padding: 22dp 26dp;
+    overflow: hidden auto;
+    box-sizing: border-box;
+}
+
+row {
+    display: flex;
+    align-items: center;
+    height: 46dp;
+    padding: 0 14dp;
+    margin-bottom: 4dp;
+    border-radius: 6dp;
+    border: 1dp transparent;
+    background-color: #ffffff0a;
+    box-sizing: border-box;
+    cursor: pointer;
+}
+row:hover { background-color: #ffffff18; }
+row.sel {
+    border-color: #ffb545;
+    decorator: horizontal-gradient(#7a4fd0c0 #4a2c8f80);
+}
+.tight row {
+    height: 34dp;
+    margin-bottom: 2dp;
+    font-size: 17dp;
+}
+/* a controller button being pressed right now */
+row.held { background-color: #2f9e6e90; }
+
+row name { display: block; }
+row note {
+    display: block;
+    margin-left: 10dp;
+    font-size: 14dp;
+    color: #a79bc4;
+}
+row.changed note { color: #ffc857; }
+row .gap { flex: 1; }
+row value {
+    display: block;
+    color: #d5c8f2;
+    white-space: nowrap;
+}
+row.sel value { color: #ffd98a; }
+row arrow {
+    display: block;
+    width: 28dp;
+    line-height: 32dp;
+    text-align: center;
+    font-size: 24dp;
+    color: #ffc857;
+    visibility: hidden;
+}
+row.sel arrow { visibility: visible; }
+row arrow:hover { color: #ffffff; }
+
+/* ---- the right pane ---- */
+#side h1 {
+    display: block;
+    font-family: Cinzel;
+    font-size: 24dp;
+    color: #ffc857;
+    margin-bottom: 10dp;
+}
+#side p {
+    display: block;
+    line-height: 27dp;
+    margin-bottom: 14dp;
+}
+#side .restart { color: #ffc857; }
+#side options {
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: 6dp;
+}
+option {
+    display: block;
+    width: 100%;
+    height: 36dp;
+    line-height: 34dp;
+    padding: 0 14dp;
+    margin-bottom: 4dp;
+    box-sizing: border-box;
+    border: 1dp transparent;
+    border-radius: 6dp;
+    background-color: #ffffff0a;
+    cursor: pointer;
+}
+option:hover { background-color: #ffffff20; }
+option.on {
+    border-color: #ffb545;
+    color: #ffd98a;
+    background-color: #7a4fd060;
+}
+.many option {
+    width: 48%;
+    margin-right: 2%;
+    height: 32dp;
+    line-height: 30dp;
+    font-size: 17dp;
+}
+bar {
+    display: block;
+    height: 12dp;
+    margin-top: 12dp;
+    border-radius: 6dp;
+    background-color: #ffffff20;
+}
+bar fill {
+    display: block;
+    height: 12dp;
+    border-radius: 6dp;
+    decorator: horizontal-gradient(#8b5cf0 #ffa62b);
+}
+
+/* ---- the bottom line ---- */
+#foot {
+    display: flex;
+    height: 46dp;
+    line-height: 46dp;
+    padding: 0 26dp;
+    font-size: 16dp;
+    color: #a79bc4;
+    border-top: 1dp #7d5cc466;
+    background-color: #00000040;
+}
+#foot b {
+    font-weight: bold;
+    color: #ffc857;
+}
+#foot span { margin-right: 26dp; }
+
+scrollbarvertical { width: 8dp; }
+scrollbarvertical slidertrack { background-color: #ffffff10; }
+scrollbarvertical sliderbar {
+    width: 8dp;
+    min-height: 30dp;
+    border-radius: 4dp;
+    background-color: #a583e8a0;
+}
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; height: 0; }
+scrollbarhorizontal { height: 0; }

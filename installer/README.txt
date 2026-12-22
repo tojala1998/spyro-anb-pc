@@ -22,6 +22,7 @@ Start "The Legend of Spyro - A New Beginning" from the Start menu. It opens the
 launcher, where the settings are; Play starts the game. "Play (skip launcher)"
 starts the game straight away with the settings you saved.
 
+  F1            settings (L3 and R3 together on a controller)
   Alt+Enter     fullscreen on/off (remembered)
   F9            release the mouse (press again to capture it)
   Close window  quit to the desktop (a save in progress is finished first)
@@ -85,9 +86,13 @@ file explains itself; delete it to get the defaults back.
 Settings
 --------
 
-The launcher writes spyro.ini beside the game. You can edit it by hand too:
+Press F1 in the game, or L3 and R3 together on a controller, to change them
+while you play. Most apply at once; the others say "(require restart)". The
+launcher sets them too, and writes spyro.ini beside the game. You can edit it
+by hand:
 
   Fullscreen, window size     Alt+Enter and resizing the window are remembered
+  Monitor                     the game opens on the one you closed it on
   Widescreen                  the game's own 16:9 mode (1) or 4:3 (0)
   Sharpness (RenderScale)     the game draws at 640x480 times this; Auto
                               matches your monitor

@@ -35,8 +35,12 @@ Windows 10 or 11 (64-bit) with a DirectX 11 graphics card.
 - On-screen button prompts follow the device you used last, with Xbox,
   PlayStation or Nintendo Switch glyphs for controllers (picked automatically
   for Sony and Nintendo pads, or set under Button prompts).
-- The launcher sets fullscreen, window size, render scale, widescreen, VSync,
-  language and skipping the logo movies.
+- **F1**, or **L3 + R3** on a controller, opens the settings over the game:
+  fullscreen, monitor, window size, render scale, VSync, button prompts,
+  keyboard and mouse, and what every PlayStation button does. Those apply at
+  once. Widescreen, language, skipping the logo movies, console region and the
+  log need a restart, and say so. The launcher has most of them too.
+- The game starts in fullscreen, on the monitor it was on when you closed it.
 - Controllers can be plugged in and out at any time; unplugging the one in use
   pauses the game.
 
@@ -67,8 +71,8 @@ See [installer/README.txt](installer/README.txt) for the full player notes.
 
 ## Building
 
-Needs Visual Studio 2022 (C, x64 tools), CMake 3.20+, Python 3 with Capstone,
-and your own copy of the game.
+Needs Visual Studio 2022 (C++, x64 tools), CMake 3.20+, Python 3 with Capstone,
+and your own copy of the game. The first configure downloads RmlUi and FreeType.
 
 1. Clone the runtime branch beside this repository:
    `git clone -b spyro-anb-1.0.0 https://github.com/tojala1998/xboxrecomp ../xboxrecomp`
@@ -99,3 +103,8 @@ port is not affiliated with or endorsed by any of them.
 The port's own code is GPL-3.0 (see LICENSE). The xboxrecomp runtime is MIT
 and includes components from xemu under the LGPL 2.1; see
 [installer/LICENSES.txt](installer/LICENSES.txt).
+
+The settings menu is drawn with [RmlUi](https://github.com/mikke89/RmlUi) (MIT)
+and [FreeType](https://freetype.org) (FTL), in the Alegreya Sans and Cinzel
+fonts (SIL Open Font License, texts in `res/ui`). Using RmlUi over the game
+frame follows [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt)'s menu.

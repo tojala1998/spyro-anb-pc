@@ -15,6 +15,7 @@
 #include <dxgi1_5.h>
 #include <d3dcompiler.h>
 #include <mmsystem.h>
+#include <shellscalingapi.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -23,6 +24,7 @@
 #include <string.h>
 #include "kernel/nv2a_backend.h"
 #include "settings.h"
+#include "menu.h"
 #include "prompts.h"
 
 extern void xbox_FileWritesSettle(DWORD quiet_ms, DWORD max_ms);
@@ -36,6 +38,11 @@ extern int mkb_captured(void);
 #define MAX_STATES  512
 
 extern ptrdiff_t xbox_GetMemoryOffset(void);
+
+/* Asks for the fast graphics card on a laptop that has two; NVIDIA's and AMD's
+ * drivers look for these exports. */
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 /* ---- device ---------------------------------------------------------- */
 static HWND s_hwnd;
@@ -52,7 +59,7 @@ static uint32_t s_frame;
 static ID3D11Buffer *s_vb, *s_vs_cb, *s_ps_cb;
 static uint32_t s_vb_pos;
 static ID3D11VertexShader *s_vs, *s_blit_vs;
-static ID3D11PixelShader *s_blit_ps;
+static ID3D11PixelShader *s_blit_ps, *s_copy_ps;
 static ID3D11InputLayout *s_layout;
 static ID3D11RasterizerState *s_raster;
 static ID3D11SamplerState *s_blit_sampler;
@@ -137,6 +144,10 @@ static const char BLIT_PS[] =
     "float4 main(float4 p : SV_Position, float2 u : TEXCOORD0) : SV_Target {\n"
     "  return float4(t.Sample(s, u * r.xy).rgb, 1);\n"
     "}\n";
+
+static const char COPY_PS[] =
+    "Texture2D t : register(t0); SamplerState s : register(s0);\n"
+    "float4 main(float4 p : SV_Position, float2 u : TEXCOORD0) : SV_Target { return t.Sample(s, u); }\n";
 
 /* The same layout as the cbuffer in every generated shader. */
 typedef struct {
@@ -403,6 +414,86 @@ static ID3D11PixelShader *get_ps(const PsKey *k)
 }
 
 /* ---- window ---------------------------------------------------------- */
+/* Monitors are numbered from 0 in the order Windows lists them. */
+typedef struct { int want, n; HMONITOR find, found; } MonitorScan;
+
+static BOOL CALLBACK scan_monitor(HMONITOR m, HDC dc, LPRECT r, LPARAM p)
+{
+    MonitorScan *s = (MonitorScan *)p;
+    (void)dc;
+    (void)r;
+    if (s->n == s->want)
+        s->found = m;
+    if (m == s->find)
+        s->want = s->n;
+    s->n++;
+    return TRUE;
+}
+
+/* NULL when it is not connected. */
+static HMONITOR monitor_at(int i)
+{
+    MonitorScan s = { i, 0, NULL, NULL };
+    EnumDisplayMonitors(NULL, NULL, scan_monitor, (LPARAM)&s);
+    return s.found;
+}
+
+int gpu_monitor_count(void)
+{
+    MonitorScan s = { -1, 0, NULL, NULL };
+    EnumDisplayMonitors(NULL, NULL, scan_monitor, (LPARAM)&s);
+    return s.n;
+}
+
+int gpu_monitor_size(int monitor, int *w, int *h)
+{
+    MONITORINFO mi = { sizeof mi };
+    HMONITOR m = monitor_at(monitor);
+    if (!m || !GetMonitorInfoA(m, &mi))
+        return 0;
+    *w = mi.rcMonitor.right - mi.rcMonitor.left;
+    *h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    return 1;
+}
+
+/* The monitor the window is on, for the next start. */
+static void remember_monitor(HWND h)
+{
+    MonitorScan s = { -1, 0, NULL, NULL };
+    s.find = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+    EnumDisplayMonitors(NULL, NULL, scan_monitor, (LPARAM)&s);
+    if (s.want < 0 || s.want == g_settings.monitor)
+        return;
+    g_settings.monitor = s.want;
+    settings_set_int("Monitor", s.want);
+}
+
+/* Where a window of the chosen size goes: the middle of the chosen monitor,
+ * or of the first when that one is not connected. */
+static RECT window_place(void)
+{
+    MONITORINFO mi = { sizeof mi };
+    RECT r = { 0, 0, g_settings.window_width, g_settings.window_height };
+    HMONITOR m = monitor_at(g_settings.monitor);
+    UINT dpi = 96, dpi_y;
+    int w, h;
+
+    if (!m)
+        m = monitor_at(0);
+    GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &dpi, &dpi_y);
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    w = r.right - r.left;
+    h = r.bottom - r.top;
+    GetMonitorInfoA(m, &mi);
+    r.left = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2;
+    r.top = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - h) / 2;
+    if (r.top < mi.rcWork.top)          /* keep the title bar in reach */
+        r.top = mi.rcWork.top;
+    r.right = r.left + w;
+    r.bottom = r.top + h;
+    return r;
+}
+
 static void toggle_fullscreen(HWND h)
 {
     if (!s_fullscreen) {
@@ -423,6 +514,29 @@ static void toggle_fullscreen(HWND h)
     s_fullscreen = !s_fullscreen;
 }
 
+void gpu_apply_fullscreen(void)
+{
+    if (s_hwnd && s_fullscreen != g_settings.fullscreen)
+        toggle_fullscreen(s_hwnd);
+}
+
+void gpu_apply_window(void)
+{
+    RECT r = window_place();
+    MONITORINFO mi = { sizeof mi };
+    HMONITOR m = monitor_at(g_settings.monitor);
+
+    if (!s_hwnd)
+        return;
+    if (s_fullscreen) {
+        s_windowed = r;
+        if (m && GetMonitorInfoA(m, &mi))
+            r = mi.rcMonitor;
+    } else if (IsZoomed(s_hwnd))
+        ShowWindow(s_hwnd, SW_RESTORE);
+    SetWindowPos(s_hwnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 /* The windowed client size, for the next start. */
 static void remember_window_size(HWND h)
 {
@@ -439,11 +553,14 @@ static void remember_window_size(HWND h)
 
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (menu_message(h, m, w, l))
+        return 0;
     switch (m) {
     case WM_CLOSE:
     case WM_DESTROY:
         /* Quit to desktop. Gone from the screen at once, but the process
          * waits for a save in progress to finish its writes. */
+        remember_monitor(h);
         ShowWindow(h, SW_HIDE);
         xbox_FileWritesSettle(1500, 8000);
         ExitProcess(0);
@@ -452,6 +569,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_EXITSIZEMOVE:
         remember_window_size(h);
+        remember_monitor(h);
         return 0;
     case WM_SYSKEYDOWN:
         if (w == VK_RETURN) {
@@ -584,6 +702,25 @@ static ID3D11ShaderResourceView *white_view(int cube)
     return v;
 }
 
+/* RenderScale as a factor. Auto is enough to cover the monitor the window is
+ * on: in 16:9 the game's 640 columns span the whole width. */
+int gpu_scale_for(int setting)
+{
+    MONITORINFO mi = { sizeof mi };
+    int w = 1920, h = 1080, sw, sh, s;
+
+    if (setting > 0)
+        return setting;
+    if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+        w = mi.rcMonitor.right - mi.rcMonitor.left;
+        h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    }
+    sw = (s_widescreen ? w : w * 3 / 4 < h ? w : h * 4 / 3) + 639;
+    sh = h + 479;
+    s = sw / 640 > sh / 480 ? sw / 640 : sh / 480;
+    return s < 1 ? 1 : s > SETTINGS_MAX_SCALE ? SETTINGS_MAX_SCALE : s;
+}
+
 static void gpu_init(void)
 {
     static const D3D_FEATURE_LEVEL want = D3D_FEATURE_LEVEL_11_0;
@@ -598,7 +735,7 @@ static void gpu_init(void)
         { "TEXCOORD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Nv2aVertex, tc[3]), D3D11_INPUT_PER_VERTEX_DATA, 0 },
     };
     WNDCLASSA wc;
-    RECT r = { 0, 0, g_settings.window_width, g_settings.window_height };
+    RECT r;
     IDXGIDevice *dd;
     IDXGIAdapter *ad;
     IDXGIFactory2 *fac;
@@ -624,27 +761,17 @@ static void gpu_init(void)
     wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(1));
     wc.lpszClassName = "SpyroAnbGpu";
     RegisterClassA(&wc);
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    if (!monitor_at(g_settings.monitor))
+        g_settings.monitor = 0;
+    r = window_place();
     s_hwnd = CreateWindowExA(0, wc.lpszClassName, "The Legend of Spyro: A New Beginning",
-                             WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
+                             WS_OVERLAPPEDWINDOW, r.left, r.top,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
     if (g_settings.fullscreen)
         toggle_fullscreen(s_hwnd);
-    if (!s_scale) {
-        /* Enough to cover the monitor the window is on: in 16:9 the game's 640
-         * columns span the whole width. */
-        MONITORINFO mi = { sizeof mi };
-        uint32_t w = 1920, h = 1080, sw, sh;
-        if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
-            w = (uint32_t)(mi.rcMonitor.right - mi.rcMonitor.left);
-            h = (uint32_t)(mi.rcMonitor.bottom - mi.rcMonitor.top);
-        }
-        sw = (s_widescreen ? w : w * 3 / 4 < h ? w : h * 4 / 3) + 639;
-        sh = h + 479;
-        s_scale = sw / 640 > sh / 480 ? sw / 640 : sh / 480;
-        if (s_scale < 1) s_scale = 1;
-        if (s_scale > 4) s_scale = 4;
-    }
+    ShowWindow(s_hwnd, SW_SHOWNORMAL);
+    if (!s_scale)
+        s_scale = (uint32_t)gpu_scale_for(0);
 
     CHECK(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                             &want, 1, D3D11_SDK_VERSION, &s_dev, NULL, &s_ctx));
@@ -691,6 +818,10 @@ static void gpu_init(void)
     CHECK(ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &s_blit_ps));
     ID3D10Blob_Release(b);
 
+    b = compile(COPY_PS, sizeof COPY_PS - 1, "ps_5_0");
+    CHECK(ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &s_copy_ps));
+    ID3D10Blob_Release(b);
+
     memset(&rd, 0, sizeof rd);
     rd.FillMode = D3D11_FILL_SOLID;
     rd.CullMode = D3D11_CULL_NONE;
@@ -705,7 +836,12 @@ static void gpu_init(void)
 
     s_white = white_view(0);
     s_white_cube = white_view(1);
-    fprintf(stderr, "[gpu] D3D11 up, scale %u, tearing %d\n", s_scale, s_tearing);
+    {
+        DXGI_ADAPTER_DESC ad_desc;
+        memset(&ad_desc, 0, sizeof ad_desc);
+        IDXGIAdapter_GetDesc(ad, &ad_desc);
+        fprintf(stderr, "[gpu] D3D11 up on %ls, scale %u, tearing %d\n", ad_desc.Description, s_scale, s_tearing);
+    }
 }
 
 static void pump(void)
@@ -857,9 +993,25 @@ static Target *get_rt(const Nv2aSurface *s)
     return t;
 }
 
-static Depth *get_ds(uint32_t va, uint32_t lw, uint32_t lh)
+/* The texture for a depth surface at the render scale, cleared. */
+static void make_depth(Depth *z)
 {
     D3D11_TEXTURE2D_DESC d;
+    memset(&d, 0, sizeof d);
+    d.Width = z->lw * s_scale;
+    d.Height = z->lh * s_scale;
+    d.MipLevels = 1;
+    d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    d.SampleDesc.Count = 1;
+    d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    CHECK(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &z->tex));
+    CHECK(ID3D11Device_CreateDepthStencilView(s_dev, (ID3D11Resource *)z->tex, NULL, &z->dsv));
+    ID3D11DeviceContext_ClearDepthStencilView(s_ctx, z->dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+}
+
+static Depth *get_ds(uint32_t va, uint32_t lw, uint32_t lh)
+{
     Depth *z = NULL;
     int i;
 
@@ -888,17 +1040,7 @@ static Depth *get_ds(uint32_t va, uint32_t lw, uint32_t lh)
     z->frame = s_frame;
     z->lw = lw > z->lw ? lw : z->lw;
     z->lh = lh > z->lh ? lh : z->lh;
-    memset(&d, 0, sizeof d);
-    d.Width = z->lw * s_scale;
-    d.Height = z->lh * s_scale;
-    d.MipLevels = 1;
-    d.ArraySize = 1;
-    d.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-    d.SampleDesc.Count = 1;
-    d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-    CHECK(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &z->tex));
-    CHECK(ID3D11Device_CreateDepthStencilView(s_dev, (ID3D11Resource *)z->tex, NULL, &z->dsv));
-    ID3D11DeviceContext_ClearDepthStencilView(s_ctx, z->dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+    make_depth(z);
     fprintf(stderr, "[gpu] depth %08X %ux%u\n", z->va, z->lw, z->lh);
     return z;
 }
@@ -946,7 +1088,7 @@ typedef struct TexEntry {
 /* The keyboard version of the controller glyph sheet, built the first time
  * it is needed from the controller sheet's decoded pixels. */
 static uint32_t *s_buttons_orig;
-static ID3D11ShaderResourceView *s_kb_buttons;
+static ID3D11ShaderResourceView *s_kb_buttons, *s_style_buttons[PROMPTS_COUNT];
 
 static uint64_t hash_words(uint64_t h, const uint8_t *p, size_t n);
 
@@ -1012,7 +1154,6 @@ static ID3D11ShaderResourceView *sheet_srv(uint32_t *px)
 static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
 {
     static int force = -2;  /* DBG: RECOMP_PROMPTS=kb|pad|ps|switch pins the prompt style */
-    static ID3D11ShaderResourceView *s_style_buttons[PROMPTS_COUNT];
     int style;
     if (!e->buttons)
         return e->srv;
@@ -1034,6 +1175,66 @@ static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
         s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, s_scale, style));
     return s_style_buttons[style] ? s_style_buttons[style] : e->srv;
 }
+
+/* A new render scale while the game runs, between two frames. Surfaces keep
+ * their pixels, resampled: the game draws some of them only once. */
+void gpu_apply_scale(void)
+{
+    uint32_t scale = (uint32_t)gpu_scale_for(g_settings.render_scale);
+    D3D11_VIEWPORT vp = { 0, 0, 0, 0, 0, 1 };
+    int i;
+
+    if (!s_dev || scale == s_scale)
+        return;
+    fprintf(stderr, "[gpu] scale %u -> %u\n", s_scale, scale);
+    s_scale = scale;
+    unbind_srvs();
+    ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(s_ctx, s_copy_ps, NULL, 0);
+    ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
+    ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
+    ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+    ID3D11DeviceContext_RSSetState(s_ctx, s_raster);
+    for (i = 0; i < s_nrt; i++) {
+        Target *t = &s_rts[i], old = *t;
+        if (!old.tex)
+            continue;
+        release_copy(t);
+        make_color(t->lw * s_scale, t->lh * s_scale, &t->tex, &t->rtv, &t->srv);
+        vp.Width = (float)(t->lw * s_scale);
+        vp.Height = (float)(t->lh * s_scale);
+        ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &t->rtv, NULL);
+        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &old.srv);
+        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+        unbind_srvs();
+        ID3D11ShaderResourceView_Release(old.srv);
+        ID3D11RenderTargetView_Release(old.rtv);
+        ID3D11Texture2D_Release(old.tex);
+    }
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+    for (i = 0; i < s_nds; i++)
+        if (s_dss[i].tex) {
+            ID3D11DepthStencilView_Release(s_dss[i].dsv);
+            ID3D11Texture2D_Release(s_dss[i].tex);
+            make_depth(&s_dss[i]);
+        }
+    /* The prompt sheets are drawn for a scale; they are built again when next used. */
+    if (s_kb_buttons)
+        ID3D11ShaderResourceView_Release(s_kb_buttons);
+    s_kb_buttons = NULL;
+    for (i = 0; i < PROMPTS_COUNT; i++) {
+        if (s_style_buttons[i])
+            ID3D11ShaderResourceView_Release(s_style_buttons[i]);
+        s_style_buttons[i] = NULL;
+    }
+    s_cur_rt = NULL;
+    s_cur_ds = NULL;
+    s_bound = 0;
+}
+
 static TexEntry *s_tex_table[TEX_BUCKETS];
 static uint32_t *s_decode;
 static size_t s_decode_n;
@@ -2342,6 +2543,7 @@ static void gpu_flip(void)
         ID3D11DeviceContext_Draw(s_ctx, 3, 0);
         unbind_srvs();
     }
+    menu_frame(s_dev, s_back_rtv, rc.right, rc.bottom);
     dbg_shot();
     { int64_t t_ = tm_now(); IDXGISwapChain1_Present(s_swap, g_settings.vsync ? 1 : 0, !g_settings.vsync && s_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0); s_tm_present += tm_now() - t_; s_tm_pace -= tm_now(); }
 

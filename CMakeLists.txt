@@ -10,10 +10,12 @@ cmake_minimum_required(VERSION 3.20)
 #   4. Add any game-specific compile definitions or link libraries
 # ============================================================================
 
-project(spyro_anb_recomp C RC)
+project(spyro_anb_recomp C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The C runtime linked in, so the release runs without the Visual C++
 # Redistributable installed. Set before any target, the toolkit's included.
@@ -40,6 +42,47 @@ set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xboxrecomp" CACHE PATH
 # Add xboxrecomp as a subdirectory -- this builds all 6 runtime libraries
 # and provides the 'xboxrecomp' umbrella target to link against.
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
+
+# ── RmlUi, for the in-game settings menu ────────────────────────
+#
+# Downloaded into the build folder at configure time: FreeType 2.14.3 (FTL) and
+# RmlUi 6.3 (MIT), each checked against its hash. The menu is a library of its
+# own, so none of their settings reach the recompiled code.
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+foreach(dep ZLIB BZIP2 PNG HARFBUZZ BROTLI)
+    set(FT_DISABLE_${dep} ON CACHE BOOL "" FORCE)
+endforeach()
+FetchContent_Declare(freetype
+    URL https://github.com/freetype/freetype/archive/0a0221a1347e2f1e07c395263540026e9a0aa7c7.tar.gz
+    URL_HASH SHA256=11cd478953fc1d382f20a233b8e2aed6c31b47cbf0568c4bdb3334bcc1550698)
+FetchContent_MakeAvailable(freetype)
+if(NOT TARGET Freetype::Freetype)
+    add_library(Freetype::Freetype ALIAS freetype)      # what RmlUi looks for
+endif()
+set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
+set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE)
+set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(RmlUi
+    URL https://github.com/mikke89/RmlUi/archive/ba95ffe8bfb6370efb2cdcca927eaad4710c5413.tar.gz
+    URL_HASH SHA256=1541ef5577115e9368f8ed389b29f0925ef6572f326a33d378ea16c3cfa2cde8)
+FetchContent_MakeAvailable(RmlUi)
+
+add_library(spyro_menu STATIC
+    src/menu.cpp
+    ${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_DX11.cpp
+)
+target_include_directories(spyro_menu PRIVATE
+    src
+    ${XBOXRECOMP_DIR}/include
+    ${XBOXRECOMP_DIR}/src
+    ${XBOXRECOMP_DIR}/src/input
+    ${rmlui_SOURCE_DIR}/Backends
+)
+target_link_libraries(spyro_menu PUBLIC RmlUi::RmlUi PRIVATE xboxrecomp d3d11 dxguid d3dcompiler)
+if(MSVC)
+    target_compile_options(spyro_menu PRIVATE /utf-8 /EHsc)
+endif()
 
 # ── Recompiled game executable ──────────────────────────────────
 
@@ -80,7 +123,7 @@ add_executable(${PROJECT_NAME} WIN32
 )
 
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
-target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp)
+target_link_libraries(${PROJECT_NAME} PRIVATE spyro_menu xboxrecomp)
 
 # Include paths for generated recomp headers
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -98,6 +141,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     d3dcompiler
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
+    shcore
     # Lets the fault handler resolve the host RIP back to the generated
     # function's symbol, i.e. to the guest function that faulted.
     dbghelp

@@ -68,7 +68,7 @@ static int auto_scale(HWND h, int wide)
     sw = (wide ? w : w * 3 / 4 < hh ? w : hh * 4 / 3) + 639;
     sh = hh + 479;
     s = sw / 640 > sh / 480 ? sw / 640 : sh / 480;
-    return s < 1 ? 1 : s > 4 ? 4 : s;
+    return s < 1 ? 1 : s > SETTINGS_MAX_SCALE ? SETTINGS_MAX_SCALE : s;
 }
 
 static void add_item(HWND dlg, int id, const wchar_t *text, LPARAM data)
@@ -104,7 +104,7 @@ static void fill_scales(HWND dlg)
     SendDlgItemMessageW(dlg, IDC_SCALE, CB_RESETCONTENT, 0, 0);
     swprintf(t, 80, L"Auto (%dx for this monitor)", auto_scale(dlg, wide));
     add_item(dlg, IDC_SCALE, t, 0);
-    for (s = 1; s <= 4; s++) {
+    for (s = 1; s <= SETTINGS_MAX_SCALE; s++) {
         swprintf(t, 80, L"%dx \x2013 %d\x00D7%d%ls", s, 640 * s, 480 * s, s == 1 ? L" (original)" : L"");
         add_item(dlg, IDC_SCALE, t, s);
     }

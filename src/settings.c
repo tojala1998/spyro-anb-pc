@@ -14,7 +14,8 @@
 #include "settings.h"
 
 SpyroSettings g_settings = {
-    .fullscreen     = 0,
+    .fullscreen     = 1,
+    .monitor        = 0,
     .window_width   = 1280,
     .window_height  = 720,
     .render_scale   = 0,
@@ -61,14 +62,17 @@ static const char DEFAULT_FILE[] =
     "\r\n"
     "[Display]\r\n"
     "; 1 = borderless fullscreen. Alt+Enter switches in game and is remembered.\r\n"
-    "Fullscreen = 0\r\n"
+    "Fullscreen = 1\r\n"
+    "; The monitor to open on, from 0 in the order Windows lists them. The game\r\n"
+    "; writes the one it was on when you closed it.\r\n"
+    "Monitor = 0\r\n"
     "; Window size in windowed mode. Remembered when you resize the window.\r\n"
     "WindowWidth = 1280\r\n"
     "WindowHeight = 720\r\n"
     "; 1 = 16:9, the game's own widescreen mode. 0 = the original 4:3.\r\n"
     "Widescreen = 1\r\n"
-    "; Sharpness: the game draws at 640x480 times this (1-4). Higher costs more GPU.\r\n"
-    "; 0 = enough to cover your monitor (3 at 1080p, 4 at 1440p and up); anything\r\n"
+    "; Sharpness: the game draws at 640x480 times this (1-6). Higher costs more GPU.\r\n"
+    "; 0 = enough to cover your monitor (3 at 1080p, 4 at 1440p, 6 at 4K); anything\r\n"
     "; above the screen's size is scaled down, which smooths jagged edges.\r\n"
     "RenderScale = 0\r\n"
     "; 1 = wait for the monitor's refresh (no tearing, can add a little input lag).\r\n"
@@ -211,6 +215,7 @@ static const char DEFAULT_PAD[] =
 
 static char s_path[MAX_PATH];
 static char s_mkb_path[MAX_PATH];
+static char s_pad_path[MAX_PATH];
 
 static int beside_exe(char *out, size_t cap, const char *name)
 {
@@ -236,6 +241,11 @@ static int mkb_path(void)
     return s_mkb_path[0] || beside_exe(s_mkb_path, sizeof s_mkb_path, "mkb.ini");
 }
 
+static int pad_path(void)
+{
+    return s_pad_path[0] || beside_exe(s_pad_path, sizeof s_pad_path, "controller.ini");
+}
+
 /* Writes a file's defaults unless it is already there. */
 static void ensure_file(const char *path, const char *text, size_t n)
 {
@@ -248,11 +258,10 @@ static void ensure_file(const char *path, const char *text, size_t n)
 
 void settings_ensure_mkb(void)
 {
-    char pad[MAX_PATH];
     if (mkb_path())
         ensure_file(s_mkb_path, DEFAULT_MKB, sizeof DEFAULT_MKB - 1);
-    if (beside_exe(pad, sizeof pad, "controller.ini"))
-        ensure_file(pad, DEFAULT_PAD, sizeof DEFAULT_PAD - 1);
+    if (pad_path())
+        ensure_file(s_pad_path, DEFAULT_PAD, sizeof DEFAULT_PAD - 1);
 }
 
 static void trim(char **s)
@@ -271,11 +280,13 @@ static void apply(const char *k, const char *v)
 
     if (!_stricmp(k, "Fullscreen"))
         g_settings.fullscreen = n != 0;
+    else if (!_stricmp(k, "Monitor") && n >= 0 && n < 16)
+        g_settings.monitor = n;
     else if (!_stricmp(k, "WindowWidth") && n >= 320 && n <= 16384)
         g_settings.window_width = n;
     else if (!_stricmp(k, "WindowHeight") && n >= 240 && n <= 16384)
         g_settings.window_height = n;
-    else if (!_stricmp(k, "RenderScale") && n >= 0 && n <= 4)
+    else if (!_stricmp(k, "RenderScale") && n >= 0 && n <= SETTINGS_MAX_SCALE)
         g_settings.render_scale = n;
     else if (!_stricmp(k, "Widescreen"))
         g_settings.widescreen = n != 0;
@@ -425,6 +436,33 @@ void settings_set_mkb(const char *key, const char *value)
 {
     if (mkb_path())
         set_line(s_mkb_path, DEFAULT_MKB, key, value);
+}
+
+void settings_set_pad(const char *button, const char *value)
+{
+    if (pad_path())
+        set_line(s_pad_path, DEFAULT_PAD, button, value);
+}
+
+int settings_default_pad(const char *button, char *out, size_t cap)
+{
+    const char *p = DEFAULT_PAD;
+    size_t n = strlen(button);
+
+    while (p) {
+        if (!strncmp(p, button, n) && !strncmp(p + n, " = ", 3)) {
+            size_t len = strcspn(p + n + 3, "\r\n");
+            if (len >= cap)
+                return 0;
+            memcpy(out, p + n + 3, len);
+            out[len] = 0;
+            return 1;
+        }
+        p = strchr(p, '\n');
+        if (p)
+            p++;
+    }
+    return 0;
 }
 
 double settings_get_mkb(const char *key, double dflt)

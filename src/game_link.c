@@ -320,16 +320,30 @@ void game_send(void)
 {
     const uint32_t argc = MEM32(g_esp + 4), argv = MEM32(g_esp + 8);
     char message[24] = "";
+    uint32_t to[16], left[16], keep = 0;
     int id = 0;
-    size_t i;
+    size_t i, n;
 
     if (argc > 2) {
         snprintf(message, sizeof message, "%s", (const char *)XBOX_PTR(MEM32(argv + 4)));
         id = atoi((const char *)XBOX_PTR(MEM32(argv + 8)));
     }
-    if (fights_skip(message, id))
-        MEM32(g_esp + 4) = 2;           /* sent, but to nobody */
-    sub_0021D380();
+    /* leave out those that a reduced fight does without */
+    for (i = 2; i < argc && i < sizeof to / sizeof *to; i++) {
+        to[i] = MEM32(argv + 4 * i);
+        if (!fights_skip(message, atoi((const char *)XBOX_PTR(to[i]))))
+            left[keep++] = to[i];
+    }
+    if (argc > i || keep + 2 == i)
+        sub_0021D380();
+    else {
+        MEM32(g_esp + 4) = keep + 2;
+        for (n = 0; n < keep; n++)
+            MEM32(argv + 8 + 4 * n) = left[n];
+        sub_0021D380();
+        for (n = 2; n < i; n++)
+            MEM32(argv + 4 * n) = to[n];
+    }
     for (i = 0; i < sizeof s_moments / sizeof *s_moments; i++) {
         const Moment *m = &s_moments[i];
         if (id != m->id || _stricmp(message, m->message)

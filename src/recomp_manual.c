@@ -116,6 +116,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_counter_load;
     if (xbox_va == GAME_DROPBOX_LOAD)
         return game_dropbox_load;
+    if (xbox_va == GAME_GENERATOR_LOAD)
+        return game_generator_load;
     return (recomp_func_t)0;
 }
 

@@ -133,10 +133,11 @@ set(GAME_SOURCES
 # another file the link fails, and this has to follow it.
 set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
 set_source_files_properties(${GEN}/recomp_0006.c PROPERTIES COMPILE_DEFINITIONS sub_00026030=gen_00026030)
+set_source_files_properties(${GEN}/recomp_0007.c PROPERTIES COMPILE_DEFINITIONS sub_0003A700=gen_0003A700)
 set_source_files_properties(${GEN}/recomp_0019.c PROPERTIES COMPILE_DEFINITIONS sub_000ED1D0=gen_000ED1D0)
 set_source_files_properties(${GEN}/recomp_0035.c PROPERTIES COMPILE_DEFINITIONS sub_00213440=gen_00213440)
 set_source_files_properties(${GEN}/recomp_0037.c PROPERTIES COMPILE_DEFINITIONS sub_0022A5D0=gen_0022A5D0)
-set_source_files_properties(${GEN}/recomp_0038.c PROPERTIES COMPILE_DEFINITIONS "sub_00233FF0=gen_00233FF0;sub_0023B950=gen_0023B950")
+set_source_files_properties(${GEN}/recomp_0038.c PROPERTIES COMPILE_DEFINITIONS "sub_00233FF0=gen_00233FF0;sub_0023B950=gen_0023B950;sub_0023B180=gen_0023B180;sub_0023BE80=gen_0023BE80")
 set_source_files_properties(${GEN}/recomp_0045.c PROPERTIES COMPILE_DEFINITIONS sub_00279340=gen_00279340)
 
 set_source_files_properties(${GEN}/recomp_0006.c ${GEN}/recomp_0011.c ${GEN}/recomp_0022.c ${GEN}/recomp_0053.c ${GEN}/recomp_0054.c PROPERTIES COMPILE_OPTIONS /FI${CMAKE_CURRENT_SOURCE_DIR}/src/redirect.h)

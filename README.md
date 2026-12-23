@@ -67,9 +67,13 @@ The first time it starts, the game asks where your copy of the game is. Windows
   any of them.
 - **Damage to Spyro** can be a quarter, half, one and a half times or double.
   Normal is the original game.
-- **Fight length:** the big fights can have about half as many enemies, or a third.
-  Doors still open and you still get the same upgrade gems. So far it covers the
-  swamp and the first ambush of Concurrent Skies. Original is the original game.
+- **Reduced enemies** makes the long fights end sooner: enemies stop coming back
+  after a wave or two, which is about half as many in those fights. Doors still
+  open and you still get the same upgrade gems. Smaller fights stay as they are.
+  Off is the original game.
+- **Weaker enemies** makes the game easier: leaders, commanders, brutes,
+  dreadwings and other tough enemies take a quarter to a half fewer hits.
+  Soldiers and bosses stay as they are. Off is the original game.
 - **When you switch away** the game can keep playing, go quiet, or pause.
 - The light bar of a PlayStation controller takes the colour of Spyro's breath,
   and flashes red when he is badly hurt.
@@ -153,7 +157,7 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - saving, checkpoints, cutscene skipping and the camera: `src/game_link.c`, `src/game_link.h`
 - frame rates: `src/framerate.c`, `src/redirect.h`
 - field of view, damage, the light bar and switching away: `src/extras.c`, `src/extras.h`
-- shorter fights: `src/fights.c`, `src/fights.h`
+- reduced and weaker enemies: `src/fights.c`, `src/fights.h`
 - screenshots: `src/shot.c`, `src/shot.h`
 - backups of the saves: `src/backup.c`, `src/backup.h`
 - the Developer tab and the pause menu: `src/dev.c`, `src/dev.h`

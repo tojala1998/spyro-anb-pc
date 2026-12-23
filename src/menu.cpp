@@ -413,17 +413,16 @@ void add_items()
          "puzzle. Off leaves only the game's own.", LIVE,
          [](int) { return g_settings.extra_checkpoints; },
          [](int, int v) { save_flag(&g_settings.extra_checkpoints, "ExtraCheckpoints", v); });
-    s_items.push_back({ TAB_GAME, "Fight length",
-        "How many enemies the big fights have, so far in the swamp and the first ambush of Concurrent Skies. A change counts "
-        "from the next time a level loads.", LIVE, FIGHTS_COUNT,
-        [](int) { return g_settings.fight_length; },
-        [](int, int v) { g_settings.fight_length = v; settings_set_str("FightLength", settings_fights_name(v)); },
-        [](int, int v) { return String(settings_fights_name(v)); }, 0, CHOICE, nullptr,
-        [](int v) -> const char * {
-            static const char *const T[] = { "Every enemy, as the game has it.", "About half of them.",
-                "About a third. Those that are left drop the upgrade gems of the rest." };
-            return T[v];
-        } });
+    flag(TAB_GAME, "Reduced enemies",
+         "The long fights end sooner: a wave is as big as ever, but fewer enemies come after it. Off is the game's own number. "
+         "A change counts from the next time a level loads.", LIVE,
+         [](int) { return g_settings.reduced_enemies; },
+         [](int, int v) { save_flag(&g_settings.reduced_enemies, "ReducedEnemies", v); });
+    flag(TAB_GAME, "Weaker enemies",
+         "Makes the game easier: the tough enemies, such as leaders, commanders, brutes and dreadwings, take fewer hits. Soldiers "
+         "and bosses stay as they are. Counts for enemies that appear from then on.", LIVE,
+         [](int) { return g_settings.weaker_enemies; },
+         [](int, int v) { save_flag(&g_settings.weaker_enemies, "WeakerEnemies", v); });
     s_items.push_back({ TAB_GAME, "Damage to Spyro", "How much health a hit takes, against the game's own.", LIVE, DAMAGE_COUNT,
         damage_get, [](int, int v) { g_settings.damage = DAMAGES[v]; settings_set_str("Damage", settings_damage_name(g_settings.damage)); },
         [](int, int v) { return String(DAMAGE_TEXT[v]); }, 0, PICK });

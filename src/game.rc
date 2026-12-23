@@ -11,6 +11,9 @@ UI_FONT      RCDATA "../res/ui/AlegreyaSans-Regular.ttf"
 UI_FONT_BOLD RCDATA "../res/ui/AlegreyaSans-Bold.ttf"
 UI_FONT_HEAD RCDATA "../res/ui/Cinzel.ttf"
 
+/* The anti-aliasing's shaders (gpu_post.c). */
+SMAA_HLSL    RCDATA "smaa/SMAA.hlsl"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION SPYRO_PORT_VERSION_RC
  PRODUCTVERSION SPYRO_PORT_VERSION_RC

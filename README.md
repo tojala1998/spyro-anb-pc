@@ -39,7 +39,7 @@ The first time it starts, the game asks where your copy of the game is. Windows
 - **F1**, or **L3 + R3** on a controller, opens the settings and freezes the
   game, sound and cutscenes included, until you close them:
   display mode (windowed, borderless or exclusive), monitor, render resolution
-  (up to 5120x2880), frame rate, VSync, field of view, texture filtering,
+  (up to 5120x2880), frame rate, VSync, field of view, the picture options below,
   button prompts, the performance overlay, skipping cutscenes, extra
   checkpoints, inverting the camera, keyboard and mouse, and what every
   PlayStation button does. Those apply at once. Widescreen, language, skipping
@@ -59,7 +59,13 @@ The first time it starts, the game asks where your copy of the game is. Windows
 - **More checkpoints** in every level on foot: a dozen more autosaves, and dying
   brings you back to the last big fight you won or puzzle you solved.
 - **Shorter loading:** a level loads in less than half the time.
-- **A wider view**, up to 40 degrees more, and sharper textures at a distance.
+- **A wider view**, up to 40 degrees more.
+- **A cleaner picture**, each part with its own setting under F1 > Display:
+  **anti-aliasing** (SMAA) that leaves the health and magic alone, **texture
+  filtering** that keeps far-off ground sharp and still, **sharp scaling** from the
+  render resolution to the screen, and, off until you want them, **ambient
+  occlusion** (soft shade in corners and under things), **glow** around fire, magic
+  and crystals, and **sharpness**.
 - **F12** takes a screenshot of the game without the menu or overlay, and
   **F10** hides the health and magic display for a clean picture.
 - **Backups of your saves**, made when the game starts if they have changed
@@ -158,6 +164,7 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - frame rates: `src/framerate.c`, `src/redirect.h`
 - field of view, damage, the light bar and switching away: `src/extras.c`, `src/extras.h`
 - reduced and weaker enemies: `src/fights.c`, `src/fights.h`
+- ambient occlusion, glow, sharpening and scaling: `src/gpu_post.c`, `src/gpu_post.h`
 - screenshots: `src/shot.c`, `src/shot.h`
 - backups of the saves: `src/backup.c`, `src/backup.h`
 - the Developer tab and the pause menu: `src/dev.c`, `src/dev.h`
@@ -173,3 +180,8 @@ The settings menu is drawn with [RmlUi](https://github.com/mikke89/RmlUi) (MIT)
 and [FreeType](https://freetype.org) (FTL), in the Alegreya Sans and Cinzel
 fonts (SIL Open Font License, texts in `res/ui`). Using RmlUi over the game
 frame follows [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt)'s menu.
+
+Anti-aliasing is [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I.
+Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez (MIT, in `src/smaa`).
+The ambient occlusion follows the method of *Practical Realtime Strategies for
+Accurate Indirect Occlusion* (Jimenez, Wu, Pesce and Jarabo, 2016).

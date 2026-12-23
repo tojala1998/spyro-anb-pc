@@ -11,6 +11,9 @@ extern "C" {
 
 /* In place of the game's own (redirect.h). */
 void set_perspective(void);             /* the angle the world is seen at */
+/* As last set: the angle from top to bottom, in radians, and the nearest and
+ * farthest that is drawn. For the render thread. */
+extern volatile float g_view_angle, g_view_near, g_view_far;
 void take_damage(void);                 /* Spyro is hit */
 
 /* Before each of the game's updates, on its thread. */

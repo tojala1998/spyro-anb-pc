@@ -101,6 +101,7 @@ set(GAME_SOURCES
     src/recomp_manual.c
     src/gpu_backend.c
     src/gpu_vsh.c
+    src/gpu_post.c
     src/game_link.c
     src/framerate.c
     src/extras.c
@@ -148,7 +149,7 @@ add_executable(${PROJECT_NAME} WIN32
 )
 
 # The .rc pulls these in by name, which the build can't see for itself.
-file(GLOB UI_FILES CONFIGURE_DEPENDS res/ui/*.ttf res/ui/*.rcss)
+file(GLOB UI_FILES CONFIGURE_DEPENDS res/ui/*.ttf res/ui/*.rcss src/smaa/*.hlsl)
 set_source_files_properties(src/game.rc PROPERTIES OBJECT_DEPENDS "${UI_FILES}")
 
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)

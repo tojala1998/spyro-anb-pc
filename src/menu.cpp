@@ -355,11 +355,41 @@ void add_items()
         [](int, int v) { g_settings.field_of_view = v * 5; settings_set_int("FieldOfView", v * 5); },
         [](int, int v) { return v ? CreateString("+%d°", v * 5) : String("Original"); }, 0, SLIDER });
     s_items.push_back({ TAB_DISPLAY, "Texture filtering",
-        "Keeps the ground and walls sharp where you see them at a slant. 16x costs next to nothing on a graphics card of the last ten years.",
+        "Keeps the ground and walls clear and steady where you see them far away or at a slant. 16x costs next to nothing on a graphics card of the last ten years.",
         LIVE, (int)(sizeof FILTERS / sizeof *FILTERS),
         [](int) { for (int i = 0; i < 5; i++) if (FILTERS[i] == g_settings.texture_filter) return i; return 0; },
         [](int, int v) { g_settings.texture_filter = FILTERS[v]; settings_set_int("TextureFiltering", FILTERS[v]); },
         [](int, int v) { return v ? CreateString("%dx", FILTERS[v]) : String("Original"); }, 0, PICK });
+    s_items.push_back({ TAB_DISPLAY, "Anti-aliasing",
+        "Smooths jagged edges in the levels. Health, magic and text stay as they are.",
+        LIVE, 2, [](int) { return g_settings.antialiasing; },
+        [](int, int v) { g_settings.antialiasing = v; settings_set_str("AntiAliasing", v ? "SMAA" : "Off"); },
+        [](int, int v) { return String(v ? "SMAA" : "Off"); }, 0, PICK });
+    s_items.push_back({ TAB_DISPLAY, "Ambient occlusion",
+        "Soft shade in corners, in creases and where things touch. The original has none.",
+        LIVE, OCCLUSION_COUNT, [](int) { return g_settings.occlusion; },
+        [](int, int v) { g_settings.occlusion = v; settings_set_str("AmbientOcclusion", settings_occlusion_name(v)); },
+        [](int, int v) { return String(settings_occlusion_name(v)); }, 0, CHOICE, nullptr,
+        [](int v) {
+            return v == OCCLUSION_OFF ? "As on the Xbox."
+                 : v == OCCLUSION_MEDIUM ? "Worked out at half the render resolution."
+                                         : "Finer, and needs a faster graphics card.";
+        } });
+    s_items.push_back({ TAB_DISPLAY, "Glow", "Light spilling from bright things, such as fire, magic and crystals. The Xbox game had none.",
+        LIVE, GLOW_MAX / 10 + 1, [](int) { return (g_settings.glow + 5) / 10; },
+        [](int, int v) { g_settings.glow = v * 10; settings_set_int("Glow", v * 10); },
+        [](int, int v) { return v ? CreateString("%d%%", v * 10) : String("Off"); }, 0, SLIDER });
+    s_items.push_back({ TAB_DISPLAY, "Sharpness",
+        "Brings out the detail in the levels. High settings can look harsh.",
+        LIVE, 21, [](int) { return (g_settings.sharpness + 2) / 5; },
+        [](int, int v) { g_settings.sharpness = v * 5; settings_set_int("Sharpness", v * 5); },
+        [](int, int v) { return v ? CreateString("%d%%", v * 5) : String("Off"); }, 0, SLIDER });
+    s_items.push_back({ TAB_DISPLAY, "Scaling",
+        "How the picture is fitted to your screen when the render resolution is not the same.",
+        LIVE, 2, [](int) { return g_settings.sharp_scaling; },
+        [](int, int v) { g_settings.sharp_scaling = v; settings_set_str("Scaling", v ? "Sharp" : "Smooth"); },
+        [](int, int v) { return String(v ? "Sharp" : "Smooth"); }, 0, CHOICE, nullptr,
+        [](int v) { return v ? "Keeps detail, and smooths edges best from a high render resolution." : "Softer. How this port did it before."; } });
     s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own 16:9 mode, or the original 4:3 picture.", RESTART, 2,
         [](int) { return g_settings.widescreen; }, [](int, int v) { save_flag(&g_settings.widescreen, "Widescreen", v); },
         [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, CHOICE });

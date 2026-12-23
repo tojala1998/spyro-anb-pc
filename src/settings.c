@@ -22,6 +22,9 @@ SpyroSettings g_settings = {
     .render_height  = 0,
     .vsync          = 0,
     .texture_filter = 16,
+    .antialiasing   = 1,
+    .sharp_scaling  = 1,
+    .glow           = 0,
     .widescreen     = 1,
     .checkpoint_notes = 1,
     .light_bar      = 1,
@@ -34,11 +37,17 @@ SpyroSettings g_settings = {
 };
 
 static const char *const AWAY_NAMES[AWAY_COUNT] = { "Play", "Mute", "Pause" };
+static const char *const OCCLUSION_NAMES[OCCLUSION_COUNT] = { "Off", "Medium", "High" };
 static const char *const DAMAGE_NAMES[DAMAGE_COUNT] = { "Normal", "Quarter", "Half", "More", "Double" };
 
 const char *settings_away_name(int what)
 {
     return AWAY_NAMES[what >= 0 && what < AWAY_COUNT ? what : AWAY_PLAY];
+}
+
+const char *settings_occlusion_name(int level)
+{
+    return OCCLUSION_NAMES[level >= 0 && level < OCCLUSION_COUNT ? level : OCCLUSION_OFF];
 }
 
 const char *settings_damage_name(int damage)
@@ -167,6 +176,16 @@ static const char DEFAULT_FILE[] =
     "FieldOfView = 0\r\n"
     "; Sharper ground and walls at a slant: 2, 4, 8 or 16, or 0 for the original's.\r\n"
     "TextureFiltering = 16\r\n"
+    "; Smooths jagged edges: Off or SMAA.\r\n"
+    "AntiAliasing = SMAA\r\n"
+    "; How the picture is fitted to the window: Smooth (the original port's) or Sharp.\r\n"
+    "Scaling = Sharp\r\n"
+    "; Sharpens the picture, 0 to 100.\r\n"
+    "Sharpness = 0\r\n"
+    "; Light spilling from bright things such as fire and crystals, in percent: 0 (off, as the original) to 100.\r\n"
+    "Glow = 0\r\n"
+    "; Soft shade in corners and creases: Off, Medium or High.\r\n"
+    "AmbientOcclusion = Off\r\n"
     "\r\n"
     "[Interface]\r\n"
     "; Performance numbers over the game, each with what the one before it shows:\r\n"
@@ -475,6 +494,20 @@ static void apply(const char *k, const char *v)
         g_settings.field_of_view = n >= 0 && n <= FIELD_OF_VIEW_MAX ? n : 0;
     else if (!_stricmp(k, "TextureFiltering"))
         g_settings.texture_filter = n == 0 || n == 2 || n == 4 || n == 8 || n == 16 ? n : 16;
+    else if (!_stricmp(k, "AntiAliasing"))
+        g_settings.antialiasing = _stricmp(v, "Off") != 0 && _stricmp(v, "0") != 0;
+    else if (!_stricmp(k, "Scaling"))
+        g_settings.sharp_scaling = _stricmp(v, "Smooth") != 0;
+    else if (!_stricmp(k, "Sharpness"))
+        g_settings.sharpness = n >= 0 && n <= 100 ? n : 0;
+    else if (!_stricmp(k, "Glow"))
+        g_settings.glow = n >= 0 && n <= GLOW_MAX ? n : 0;
+    else if (!_stricmp(k, "AmbientOcclusion")) {
+        int i;
+        for (i = 0; i < OCCLUSION_COUNT; i++)
+            if (!_stricmp(v, OCCLUSION_NAMES[i]))
+                g_settings.occlusion = i;
+    }
     else if (!_stricmp(k, "HUD"))
         g_settings.hide_hud = n == 0;
     else if (!_stricmp(k, "CheckpointNotes"))

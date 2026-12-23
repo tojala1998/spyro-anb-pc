@@ -14,6 +14,7 @@
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <d3dcompiler.h>
+#include <math.h>
 #include <mmsystem.h>
 #include <shellscalingapi.h>
 #include <stdarg.h>
@@ -24,6 +25,7 @@
 #include <string.h>
 #include "kernel/nv2a_backend.h"
 #include "extras.h"
+#include "gpu_post.h"
 #include "settings.h"
 #include "setup.h"
 #include "menu.h"
@@ -96,6 +98,7 @@ typedef struct {
     uint32_t frame;                     /* last use, for eviction */
     ID3D11Texture2D *tex;
     ID3D11DepthStencilView *dsv;
+    ID3D11ShaderResourceView *srv;      /* its depth, for the ambient occlusion */
 } Depth;
 
 static Target s_rts[MAX_TARGETS];
@@ -1054,6 +1057,7 @@ static void gpu_init(void)
     sm.MaxLOD = D3D11_FLOAT32_MAX;
     CHECK(ID3D11Device_CreateSamplerState(s_dev, &sm, &s_blit_sampler));
 
+    post_start(s_dev, s_ctx);
     s_white = white_view(0);
     s_white_cube = white_view(1);
     {
@@ -1136,6 +1140,13 @@ static int free_rt_slot(void)
     return best;
 }
 
+static void release_depth(Depth *z)
+{
+    ID3D11ShaderResourceView_Release(z->srv);
+    ID3D11DepthStencilView_Release(z->dsv);
+    ID3D11Texture2D_Release(z->tex);
+}
+
 static int free_ds_slot(void)
 {
     int i, best = -1;
@@ -1148,8 +1159,7 @@ static int free_ds_slot(void)
             best = i;
     z = &s_dss[best];
     fprintf(stderr, "[gpu] evict depth %08X %ux%u, unused for %u frames\n", z->va, z->lw, z->lh, s_frame - z->frame);
-    ID3D11DepthStencilView_Release(z->dsv);
-    ID3D11Texture2D_Release(z->tex);
+    release_depth(z);
     memset(z, 0, sizeof *z);
     return best;
 }
@@ -1218,16 +1228,26 @@ static Target *get_rt(const Nv2aSurface *s)
 static void make_depth(Depth *z)
 {
     D3D11_TEXTURE2D_DESC d;
+    D3D11_DEPTH_STENCIL_VIEW_DESC dv;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv;
     memset(&d, 0, sizeof d);
+    memset(&dv, 0, sizeof dv);
+    memset(&sv, 0, sizeof sv);
     d.Width = px_w(z->lw);
     d.Height = px_h(z->lh);
     d.MipLevels = 1;
     d.ArraySize = 1;
-    d.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    d.Format = DXGI_FORMAT_R24G8_TYPELESS;
     d.SampleDesc.Count = 1;
-    d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+    dv.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    sv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MipLevels = 1;
     CHECK(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &z->tex));
-    CHECK(ID3D11Device_CreateDepthStencilView(s_dev, (ID3D11Resource *)z->tex, NULL, &z->dsv));
+    CHECK(ID3D11Device_CreateDepthStencilView(s_dev, (ID3D11Resource *)z->tex, &dv, &z->dsv));
+    CHECK(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)z->tex, &sv, &z->srv));
     ID3D11DeviceContext_ClearDepthStencilView(s_ctx, z->dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 }
 
@@ -1254,8 +1274,7 @@ static Depth *get_ds(uint32_t va, uint32_t lw, uint32_t lh)
             s_cur_ds = NULL;
             s_cur_rt = NULL;
         }
-        ID3D11DepthStencilView_Release(z->dsv);
-        ID3D11Texture2D_Release(z->tex);
+        release_depth(z);
     }
     z->va = va;
     z->frame = s_frame;
@@ -1300,6 +1319,7 @@ typedef struct TexEntry {
     uint32_t offset, w, h, pitch, color, palette, cube, levels;
     uint32_t frame;
     uint64_t hash;
+    int own_mips;               /* the smaller copies are the port's */
     int buttons;                /* the controller glyph sheet (prompts.c) */
     ID3D11Texture2D *tex;
     ID3D11ShaderResourceView *srv;
@@ -1442,8 +1462,7 @@ void gpu_apply_resolution(void)
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
     for (i = 0; i < s_nds; i++)
         if (s_dss[i].tex) {
-            ID3D11DepthStencilView_Release(s_dss[i].dsv);
-            ID3D11Texture2D_Release(s_dss[i].tex);
+            release_depth(&s_dss[i]);
             make_depth(&s_dss[i]);
         }
     /* The prompt sheets are drawn for a scale; they are built again when next used. */
@@ -1558,6 +1577,39 @@ static void tex_dump(const Nv2aTexture *t, const uint32_t *px)
     }
 }
 
+/* The game asks for smaller copies of its textures but comes with none, so what
+ * lies far away or at a slant shimmers. With the Texture filtering setting on, they are
+ * made here. A movie or a surface addressed in pixels is never seen that way. */
+static int own_mips(const Nv2aTexture *t)
+{
+    const uint32_t min = (t->filter >> 16) & 0xFF;
+    return g_settings.texture_filter && t->levels <= 1 && !t->cube && t->normalized && min >= 3 && min <= 6
+        && t->width >= 4 && t->height >= 4;
+}
+
+/* Half the size, in place. Each pixel counts by how solid it is, or the unseen
+ * colour of see-through ones would show as an outline. */
+static void halve(uint32_t *px, uint32_t w, uint32_t h)
+{
+    const uint32_t nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1, dx = w > 1, dy = h > 1 ? w : 0;
+    uint32_t x, y, i;
+
+    for (y = 0; y < nh; y++)
+        for (x = 0; x < nw; x++) {
+            const uint32_t *p = px + (size_t)y * (h > 1 ? 2 : 1) * w + x * (w > 1 ? 2 : 1);
+            const uint32_t q[4] = { p[0], p[dx], p[dy], p[dx + dy] };
+            uint32_t a = 0, r = 0, g = 0, b = 0, n = 0;
+            for (i = 0; i < 4; i++)
+                a += q[i] >> 24;
+            for (i = 0; i < 4; i++) {
+                const uint32_t k = a ? q[i] >> 24 : 1;
+                r += (q[i] >> 16 & 255) * k; g += (q[i] >> 8 & 255) * k; b += (q[i] & 255) * k;
+                n += k;
+            }
+            px[(size_t)y * nw + x] = (a + 2) / 4 << 24 | (r + n / 2) / n << 16 | (g + n / 2) / n << 8 | (b + n / 2) / n;
+        }
+}
+
 static int tex_upload(TexEntry *e, const Nv2aTexture *t)
 {
     D3D11_BOX box = { 0, 0, 0, t->width, t->height, 1 };
@@ -1584,14 +1636,22 @@ static int tex_upload(TexEntry *e, const Nv2aTexture *t)
             note_buttons(e, &face, s_decode);
             swap_save_icon(&face, s_decode);
         }
-        if (e->levels > 1) {
+        if (e->levels > 1 && !e->own_mips) {
             D3D11_TEXTURE2D_DESC d;
             ID3D11Texture2D_GetDesc(e->tex, &d);
             sub = f * d.MipLevels;
         }
         ID3D11DeviceContext_UpdateSubresource(s_ctx, (ID3D11Resource *)e->tex, sub, &box, s_decode, t->width * 4, 0);
     }
-    if (e->levels > 1)
+    if (e->own_mips) {
+        uint32_t w = t->width, h = t->height, l;
+        for (l = 1; w > 1 || h > 1; l++) {
+            halve(s_decode, w, h);
+            w = w > 1 ? w / 2 : 1;
+            h = h > 1 ? h / 2 : 1;
+            ID3D11DeviceContext_UpdateSubresource(s_ctx, (ID3D11Resource *)e->tex, l, NULL, s_decode, w * 4, 0);
+        }
+    } else if (e->levels > 1)
         ID3D11DeviceContext_GenerateMips(s_ctx, e->srv);
     s_st.uploads++;
     s_st.bytes += (uint32_t)(need * 4 * faces);
@@ -1601,7 +1661,8 @@ static int tex_upload(TexEntry *e, const Nv2aTexture *t)
 static TexEntry *get_tex(const Nv2aTexture *t)
 {
     uint32_t b = (t->offset >> 4) ^ (t->offset >> 15) ^ (t->width * 31) ^ t->color;
-    uint32_t levels = t->levels > 1 ? t->levels : 1;
+    const int own = own_mips(t);
+    uint32_t levels = own ? 16 : t->levels > 1 ? t->levels : 1;
     uint64_t h;
     TexEntry *e;
     D3D11_TEXTURE2D_DESC d;
@@ -1625,6 +1686,7 @@ static TexEntry *get_tex(const Nv2aTexture *t)
     e = (TexEntry *)calloc(1, sizeof *e);
     e->offset = t->offset; e->w = t->width; e->h = t->height; e->pitch = t->pitch;
     e->color = t->color; e->palette = t->palette; e->cube = t->cube; e->levels = levels;
+    e->own_mips = own;
     e->frame = s_frame;
     e->hash = h;
     memset(&d, 0, sizeof d);
@@ -1634,8 +1696,8 @@ static TexEntry *get_tex(const Nv2aTexture *t)
     d.ArraySize = t->cube ? 6 : 1;
     d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     d.SampleDesc.Count = 1;
-    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (levels > 1 ? D3D11_BIND_RENDER_TARGET : 0);
-    d.MiscFlags = (levels > 1 ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0)
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (levels > 1 && !own ? D3D11_BIND_RENDER_TARGET : 0);
+    d.MiscFlags = (levels > 1 && !own ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0)
                 | (t->cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0);
     CHECK(ID3D11Device_CreateTexture2D(s_dev, &d, NULL, &e->tex));
     CHECK(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)e->tex, NULL, &e->srv));
@@ -1819,8 +1881,8 @@ static D3D11_TEXTURE_ADDRESS_MODE addr_mode(uint32_t a)
 static ID3D11SamplerState *get_sampler(const Nv2aTexture *t)
 {
     uint32_t mag = (t->filter >> 24) & 0xF, min = (t->filter >> 16) & 0xFF;
-    uint32_t mips = t->levels > 1;
-    /* Only for textures the game itself smooths, and has smaller copies of. */
+    uint32_t mips = t->levels > 1 || own_mips(t);
+    /* Only for textures the game itself smooths. */
     const uint32_t aniso = mips && mag == 2 && min >= 4 && min <= 6 ? (uint32_t)g_settings.texture_filter : 0;
     uint32_t k[6] = { t->addr_u, t->addr_v, mag, min, mips, aniso };
     ID3D11SamplerState *o = (ID3D11SamplerState *)state_find(s_samplers, s_nsampler, k, 6);
@@ -2617,6 +2679,93 @@ void dbg_pass(void)
     }
 }
 
+/* ---- the port's own effects, inside the game's frame ------------------ */
+/* The game draws the level; darkens it where shadows fall, from a small surface it
+ * blurred them in; draws the characters, then glows and other see-through things;
+ * copies the frame for the air to shimmer with; adds a glare from another small
+ * surface; and last the health and magic. The glare is always black: the draw that
+ * marks what glows inherits a blend mode that leaves its marks too faint to count,
+ * and with that put right whole lit walls glow white. */
+static struct {
+    int shadows, occluded, finished;    /* how far this frame has come */
+    Depth *ds;                          /* what the level was drawn with */
+} s_scene;
+
+static PostImage as_image(const Target *t)
+{
+    PostImage im = { t->tex, t->rtv, t->srv, px_w(t->lw), px_h(t->lh) };
+    return im;
+}
+
+/* The effects set the pipeline up for themselves: all of it comes back on the next draw. */
+static void after_post(void)
+{
+    memset(s_srv_bound, 0, sizeof s_srv_bound);
+    s_cur_rt = NULL;
+    s_cur_ds = NULL;
+    s_bound = 0;
+    gpu_invalidate_state();
+}
+
+static void scene_occlusion(void)
+{
+    s_scene.occluded = 1;
+    if (g_settings.occlusion && s_scene.ds && s_present) {
+        const PostImage im = as_image(s_present);
+        PostView v;
+        v.tan_y = tanf(g_view_angle * 0.5f);
+        v.tan_x = v.tan_y * (s_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f);
+        v.znear = g_view_near;
+        v.zfar = g_view_far;
+        unbind_srvs();
+        post_occlusion(&im, s_scene.ds->srv, &v, g_settings.occlusion);
+        after_post();
+    }
+}
+
+static void scene_finish(void)
+{
+    s_scene.finished = 1;
+    if (g_settings.glow || g_settings.antialiasing || g_settings.sharpness) {
+        const PostImage im = as_image(s_present);
+        unbind_srvs();
+        if (g_settings.glow)
+            post_glow(&im, (float)g_settings.glow / 100.0f);
+        post_edges(&im, g_settings.antialiasing, (float)g_settings.sharpness / 100.0f);
+        after_post();
+    }
+}
+
+static void draw_in_frame(Target *rt, Depth *ds, const Nv2aBatch *b)
+{
+    const Nv2aRenderState *r = b->state;
+    const int main_rt = rt == s_present && rt->lw >= 512;
+
+    if (main_rt && ds && r->depth_write)
+        s_scene.ds = ds;
+    if (b->rc && !s_scene.finished && s_present && s_present->lw >= 512 && !(main_rt && r->depth_test_enable && r->depth_write)) {
+        const uint32_t mode = b->rc->stage_program & 0x1F;
+        const Nv2aTexture *t = mode >= 1 && mode <= 3 ? b->stage[0] : NULL;
+        float x, y;
+        const Target *from = t && !t->cube ? rt_for_texture(t, &x, &y) : NULL;
+        const int colour = r->color_mask == 0x00010101;
+
+        if (!main_rt) {
+            if (from == s_present && colour && !s_scene.occluded)
+                scene_occlusion();
+        } else if (colour && r->blend_enable && from && from != rt && from->lw <= 160) {
+            if (r->blend_src == 1 && r->blend_dst == 1 && !r->depth_test_enable) {
+                gpu_draw_on(rt, ds, b);
+                scene_finish();
+                return;
+            }
+            s_scene.shadows = 1;
+        } else if (colour && s_scene.shadows && !s_scene.occluded)
+            scene_occlusion();
+    }
+    gpu_draw_on(rt, ds, b);
+}
+
 static void gpu_draw(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     Target *rt;
@@ -2624,7 +2773,7 @@ static void gpu_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     if (!s_dev)
         gpu_init();
     rt = get_rt(s);
-    gpu_draw_on(rt, b->state->zeta_va ? get_ds(b->state->zeta_va, rt->lw, rt->lh) : NULL, b);
+    draw_in_frame(rt, b->state->zeta_va ? get_ds(b->state->zeta_va, rt->lw, rt->lh) : NULL, b);
     s_tm_draw += tm_now() - t0;
 }
 
@@ -3013,28 +3162,31 @@ static void gpu_flip(void)
         D3D11_MAPPED_SUBRESOURCE m;
         float *u;
 
-        vp.TopLeftX = (cw - vw) * 0.5f;
-        vp.TopLeftY = (ch - vh) * 0.5f;
-        vp.Width = vw;
-        vp.Height = vh;
-        vp.MinDepth = 0;
-        vp.MaxDepth = 1;
-        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
-        CHECK(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)s_ps_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
-        u = (float *)m.pData;
-        u[0] = u[1] = 1.0f;
-        ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)s_ps_cb, 0);
-        ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
-        ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
-        ID3D11DeviceContext_PSSetShader(s_ctx, s_blit_ps, NULL, 0);
-        ID3D11DeviceContext_PSSetConstantBuffers(s_ctx, 0, 1, &s_ps_cb);
-        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &s_present->srv);
-        ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
-        ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
-        ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
-        ID3D11DeviceContext_RSSetState(s_ctx, s_raster);
-        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
-        unbind_srvs();
+        if (!g_settings.sharp_scaling || !post_scale(s_present->srv, px_w(s_present->lw), px_h(s_present->lh), s_back_rtv,
+                                                     (cw - vw) * 0.5f, (ch - vh) * 0.5f, vw, vh)) {
+            vp.TopLeftX = (cw - vw) * 0.5f;
+            vp.TopLeftY = (ch - vh) * 0.5f;
+            vp.Width = vw;
+            vp.Height = vh;
+            vp.MinDepth = 0;
+            vp.MaxDepth = 1;
+            ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+            CHECK(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)s_ps_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
+            u = (float *)m.pData;
+            u[0] = u[1] = 1.0f;
+            ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)s_ps_cb, 0);
+            ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
+            ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+            ID3D11DeviceContext_PSSetShader(s_ctx, s_blit_ps, NULL, 0);
+            ID3D11DeviceContext_PSSetConstantBuffers(s_ctx, 0, 1, &s_ps_cb);
+            ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &s_present->srv);
+            ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
+            ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
+            ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+            ID3D11DeviceContext_RSSetState(s_ctx, s_raster);
+            ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+            unbind_srvs();
+        }
     }
     screenshot();                       /* without the menu and the overlay */
     menu_frame(s_dev, s_back_rtv, rc.right, rc.bottom);
@@ -3081,6 +3233,7 @@ static void gpu_flip(void)
     s_bound = 0;
     gpu_invalidate_state();
     s_present_area = 0;
+    memset(&s_scene, 0, sizeof s_scene);
     s_frame++;
     frames++;
     if ((s_frame & 0xFFF) == 0)

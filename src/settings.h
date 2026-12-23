@@ -46,6 +46,10 @@ const char *settings_away_name(int what);
 enum { DAMAGE_NORMAL, DAMAGE_QUARTER, DAMAGE_HALF, DAMAGE_MORE, DAMAGE_DOUBLE, DAMAGE_COUNT };
 const char *settings_damage_name(int damage);
 #define FIELD_OF_VIEW_MAX 40
+/* Darker creases and corners. Medium works at half the render resolution. */
+enum { OCCLUSION_OFF, OCCLUSION_MEDIUM, OCCLUSION_HIGH, OCCLUSION_COUNT };
+const char *settings_occlusion_name(int level);
+#define GLOW_MAX 100
 
 typedef struct {
     int display_mode;       /* DISPLAY_* */
@@ -58,6 +62,11 @@ typedef struct {
     int vsync;              /* VSYNC_* */
     int field_of_view;      /* degrees added to the camera's own, 0 to FIELD_OF_VIEW_MAX */
     int texture_filter;     /* anisotropy: 2, 4, 8 or 16, or 0 for the game's own */
+    int antialiasing;       /* SMAA on the edges */
+    int sharp_scaling;      /* a better filter from the render resolution to the window's */
+    int sharpness;          /* percent, 0 to 100 */
+    int glow;               /* light spilling from bright things, percent, 0 to GLOW_MAX */
+    int occlusion;          /* OCCLUSION_* */
     int widescreen;         /* the game's own 16:9 mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */

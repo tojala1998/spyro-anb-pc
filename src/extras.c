@@ -36,6 +36,8 @@ static int playing(void)
     return at && MEM32(at) == IN_GAME;
 }
 
+volatile float g_view_angle, g_view_near, g_view_far;
+
 /* The camera's angle, from top to bottom and in radians, is the first argument.
  * Scenes are framed for the angle they were made with, so they keep it. */
 void set_perspective(void)
@@ -45,6 +47,11 @@ void set_perspective(void)
     if (MEM32(g_esp) == 0x0002EC1Bu && g_settings.field_of_view && angle > 0 && playing() && !game_in_scene()) {
         const float wide = angle + g_settings.field_of_view * DEGREES;
         MEMF(g_esp + 4) = wide < 120 * DEGREES ? wide : 120 * DEGREES;
+    }
+    if (MEM32(g_esp) == 0x0002EC1Bu) {
+        g_view_angle = MEMF(g_esp + 4);
+        g_view_near = MEMF(g_esp + 8);
+        g_view_far = MEMF(g_esp + 12);
     }
     sub_00280D00();
 }

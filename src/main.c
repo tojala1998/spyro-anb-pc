@@ -529,6 +529,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         gpu_backend_register();
     }
     _putenv_s("RECOMP_USB", "1");
+    /* One thread at a time at raised IRQL, as on the console's one CPU. The game's USB driver has no other
+     * lock on its free lists: without this a rumble packet queued by the game thread and the driver's
+     * completion routine on the timer thread took the same transfer descriptor, and the pad went dead or
+     * the driver followed a freed link (a crash at 0x7FFFFFFF). RECOMP_DISPATCH_GATE=0 turns it off. */
+    if (!getenv("RECOMP_DISPATCH_GATE"))
+        _putenv_s("RECOMP_DISPATCH_GATE", "1");
     _putenv_s("RECOMP_VBLANK_WALLCLOCK", "1");
     /* DirectSoundDoWork resets both DSPs and stalls 10 ms on every call unless this word of EP memory holds
      * the value the EP firmware keeps there. No DSP runs here, so it is held for it. */

@@ -941,7 +941,7 @@ const DWORD NOTE_MS = 2600, NOTE_FADE_MS = 500;
 bool note()
 {
     if (InterlockedExchange(&s_note_new, 0))
-        s_note_at = GetTickCount() | 1;
+        s_note_at = (GetTickCount() - 1) | 1;       /* never 0, and never ahead of the clock */
     const DWORD t = GetTickCount() - s_note_at;
     if (s_note_at && t >= NOTE_MS)
         s_note_at = 0;

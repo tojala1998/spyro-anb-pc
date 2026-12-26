@@ -27,6 +27,8 @@ extern float g_dev_speed;               /* of time: 1 is the game's own */
 
 /* A level was chosen here: the game keeps from saving until it is over. */
 int dev_session(void);
+/* Playing a level gone to from there, not left for the main menu since. */
+int dev_jumped(void);
 /* Before each of the game's updates, on its thread. */
 void dev_update(void);
 

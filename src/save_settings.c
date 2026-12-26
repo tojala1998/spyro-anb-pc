@@ -6,7 +6,10 @@
  * SaveSettings.ini has the last word. The port's own settings of the kind stay in
  * the files they are read from (spyro.ini, mkb.ini, controller.ini), which hold
  * those of the save played last, so that editing one still works; loading another
- * save writes that one's into them. */
+ * save writes that one's into them.
+ *
+ * A new game starts with the original's controls and what the port adds to them,
+ * whatever the other saves have. */
 #include <windows.h>
 #include <math.h>
 #include <stdio.h>
@@ -14,6 +17,7 @@
 #include <string.h>
 
 #include "recomp/gen/recomp_types.h"
+#include "dev.h"
 #include "hid_sony.h"
 #include "save_settings.h"
 #include "settings.h"
@@ -51,8 +55,12 @@ void gen_0014B010(void);
 void gen_0014B1B0(void);
 
 static SRWLOCK s_lock = SRWLOCK_INIT;
-static Set s_sets[SLOTS], s_now;        /* as the file has them; and in the game, last looked */
-static int s_have[SLOTS], s_read;
+#define OLDER       SLOTS               /* after the slots: what saves from before the file were played with */
+
+static Set s_sets[SLOTS + 1], s_now;        /* as the file has them; and in the game, last looked */
+static Set s_new;                       /* a new game's */
+static int s_found;                     /* there is a file: some game has been played before */
+static int s_have[SLOTS + 1], s_read;
 static int s_last;                      /* the slot played last, from 1; 0: a game that isn't saved */
 static int s_slot;                      /* the one being played */
 static volatile LONG s_ready;
@@ -135,11 +143,14 @@ static void read_file(void)
     f = fopen(path(), "r");
     if (!f)
         return;
+    s_found = 1;
     while (fgets(line, sizeof line, f)) {
-        if (sscanf(line, " [Game %d]", &in) == 1) {
-            if (in < 1 || in > SLOTS)
+        if (line[0] == '[') {
+            if (!strncmp(line, "[Older saves]", 13))
+                in = OLDER + 1;
+            else if (sscanf(line, "[Game %d]", &in) != 1 || in < 1 || in > SLOTS)
                 in = 0;
-            else {
+            if (in) {
                 Set *s = &s_sets[in - 1];
                 memset(s, 0, sizeof *s);
                 s->slowmo = -1;                 /* a line that is missing: as the save has it */
@@ -175,12 +186,16 @@ static void write_file(void)
     fprintf(f, "; The camera and controls of each save. The game writes this as they change;\n"
                "; change them in the game, once the save is loaded.\n"
                "Last = %d\n", s_last);
-    for (i = 0; i < SLOTS; i++) {
+    for (i = 0; i <= OLDER; i++) {
         const Set *s = &s_sets[i];
         if (!s_have[i])
             continue;
-        fprintf(f, "\n[Game %d]\nInvertCameraX = %d\nInvertCameraY = %d\nInvertFlight = %d\nVibration = %d\nSlowMotion = %d\n"
-                   "MouseSpeed = %d\nInvertMouse = %d\n", i + 1, s->camera_x, s->camera_y, s->flight, s->vibration, s->slowmo,
+        if (i == OLDER)
+            fprintf(f, "\n; for a save from before this file, the first time it is loaded\n[Older saves]\n");
+        else
+            fprintf(f, "\n[Game %d]\n", i + 1);
+        fprintf(f, "InvertCameraX = %d\nInvertCameraY = %d\nInvertFlight = %d\nVibration = %d\nSlowMotion = %d\n"
+                   "MouseSpeed = %d\nInvertMouse = %d\n", s->camera_x, s->camera_y, s->flight, s->vibration, s->slowmo,
                 s->mouse_speed, s->mouse_invert);
         for (k = 0; k < s->npads; k++) {
             targets_text(s->pads[k], text, sizeof text);
@@ -256,6 +271,23 @@ static void put_port(const Set *s)
         }
 }
 
+/* The game's options as it has just made them, and the port's own defaults. */
+static void look_new(void)
+{
+    char to[64];
+    int i;
+
+    look(&s_new);
+    s_new.camera_y = 0;
+    s_new.mouse_speed = 10;
+    s_new.mouse_invert = 0;
+    s_new.npads = 0;
+    for (i = 0; i < PADS_MAX && sony_button_name(i); i++) {
+        s_new.pads[i] = settings_default_pad(sony_button_name(i), to, sizeof to) ? targets_read(to) : 0;
+        s_new.npads = i + 1;
+    }
+}
+
 /* Sound and subtitles, for every save alike. Until they have been set once, those
  * of the save count. */
 static void put_shared(uint32_t player)
@@ -285,6 +317,19 @@ static void keep_shared(int which)
     }
 }
 
+/* Before the first game with this file: what the port has now is what the saves
+ * there are were played with. They have the game's own options themselves. */
+static void keep_older(void)
+{
+    Set *s = &s_sets[OLDER];
+
+    if (s_found)
+        return;
+    look(s);
+    s->slowmo = s->vibration = s->flight = s->camera_x = -1;
+    s_have[OLDER] = 1;
+}
+
 /* Playing this slot from here on, with the settings there are. */
 static void play(int slot)
 {
@@ -299,21 +344,20 @@ static void play(int slot)
         s_have[slot - 1] = 1;
     }
     write_file();
+    s_found = 1;
     s_dirty = 0;
     fprintf(stderr, "[settings] those of %s\n", slot == 1 ? "game 1" : slot == 2 ? "game 2" : slot ? "game 3" : "a game that isn't saved");
 }
 
 /* ---- as the game goes ---------------------------------------------------- */
-/* The game starts: its options as they are made, then those of the game played
- * last, for a new one to begin with. */
+/* The game starts: its options as they are made. */
 void sub_0014B010(void)
 {
     gen_0014B010();
     AcquireSRWLockExclusive(&s_lock);
     read_file();
+    look_new();
     put_shared(PLAYER);
-    if (s_last)
-        put_game(PLAYER, &s_sets[s_last - 1]);
     keep_shared(SHARED_LOOK);
     s_started = 1;
     ReleaseSRWLockExclusive(&s_lock);
@@ -329,6 +373,7 @@ void sub_0014B1B0(void)
     AcquireSRWLockExclusive(&s_lock);
     read_file();
     had = known && s_have[slot];
+    keep_older();
     if (save) {
         put_shared(save);
         if (had)
@@ -336,6 +381,8 @@ void sub_0014B1B0(void)
     }
     if (had && s_last != (int)slot + 1)
         put_port(&s_sets[slot]);        /* else the files have them, with what was edited since */
+    else if (!had && s_have[OLDER])
+        put_port(&s_sets[OLDER]);
     ReleaseSRWLockExclusive(&s_lock);
 
     gen_0014B1B0();
@@ -373,6 +420,12 @@ void save_settings_watch(void)
     }
     was = state;
     if (!s_ready && state == STATE_IN_GAME) {   /* a new game */
+        keep_older();
+        if (!dev_jumped()) {
+            put_game(PLAYER, &s_new);
+            put_port(&s_new);
+        } else if (s_last)                      /* a look around a level, as in the game played last */
+            put_game(PLAYER, &s_sets[s_last - 1]);
         play(slot);
         InterlockedExchange(&s_ready, 1);
     } else if (s_ready && slot && slot != s_slot && state == STATE_IN_GAME)

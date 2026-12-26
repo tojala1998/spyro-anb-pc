@@ -100,8 +100,9 @@ The first time it starts, the game asks where your copy of the game is. Windows
   vibration, slow motion, the mouse camera and what every PlayStation button does.
   They are kept the moment you change them, where the original forgot whatever you
   changed since its last autosave, and can be changed once a save is loaded. A new
-  game starts with those of the last one you played. Sound volumes and subtitles
-  are the same for every save.
+  game starts with the original's controls and the port's additions, such as the
+  DualSense Edge's back buttons. Sound volumes and subtitles are the same for
+  every save.
 - The right stick's up and down can be inverted for the camera too.
 - The performance overlay goes from an fps counter through frame times and a
   graph to a full view with processor, graphics card and memory use.

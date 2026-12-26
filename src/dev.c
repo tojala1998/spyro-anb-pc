@@ -70,6 +70,7 @@ const char *dev_level_name(int level) { return LEVELS_[level].name; }
 int dev_section_count(int level) { return LEVELS_[level].sections; }
 const char *dev_said(void) { return s_said; }
 int dev_session(void) { return s_session; }
+int dev_jumped(void) { return s_session && !s_left; }
 int dev_busy(void) { return s_asked != 0; }
 
 void dev_ask(int what, int level, int section)

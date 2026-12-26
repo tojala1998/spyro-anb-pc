@@ -199,11 +199,11 @@ void extras_away(int away)
     extras_apply_away();
 }
 
-/* The pause menu comes up the way it always does, from Start. Pressed in a scene
- * that would skip it, so it waits for the scene to end. */
+/* The pause menu comes up the way it always does, from Start. In a scene that
+ * does nothing, so it waits for the scene to end. */
 void extras_spyro_update(void)
 {
-    if (s_pause && !game_in_scene()) {
+    if (s_pause && !game_scene_on()) {
         InterlockedExchange(&s_pause, 0);
         xbox_InputPress(XINPUT_GAMEPAD_START, 120);
     }

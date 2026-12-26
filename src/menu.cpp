@@ -451,9 +451,9 @@ void add_items()
         [](int) { return g_settings.button_prompts; },
         [](int, int v) { g_settings.button_prompts = v; settings_set_str("ButtonPrompts", settings_prompts_name(v)); },
         [](int, int v) { return String(settings_prompts_name(v)); }, 0, CHOICE });
-    flag(TAB_GAME, "Skip cutscenes with Start",
-         "Start (Options on a PlayStation controller, Esc on the keyboard) ends any cutscene, even one the game doesn't let you "
-         "skip. It works from three seconds in. Off leaves it to the game.", LIVE,
+    flag(TAB_GAME, "Skip cutscenes",
+         "Create or the touchpad on a PlayStation controller, View (Back) on an Xbox one, or Tab ends any cutscene, even one the "
+         "game doesn't let you skip. It works from three seconds in. Off leaves it to the game.", LIVE,
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
     flag(TAB_GAME, "Extra checkpoints",

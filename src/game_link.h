@@ -40,6 +40,10 @@ void game_send(void);
 void game_spyro_update(void);
 void game_respawn(void);
 
+/* A frame of the game in a level: Start pauses there, but not in a scene. */
+#define GAME_LEVEL_UPDATE    0x00029490u
+void game_level_update(void);
+
 /* Two effects that count frames (framerate.c). */
 #define GAME_SPIN_UPDATE     0x001A11C0u
 #define GAME_GROW_UPDATE     0x00135690u
@@ -48,6 +52,8 @@ void game_grow_update(void);
 
 /* A scene has the camera. On the game's thread only. */
 int game_in_scene(void);
+/* Any cutscene is on, a movie too, whoever has the camera. */
+int game_scene_on(void);
 
 /* Health and magic being drawn (extras.c), and Spyro's update there. */
 #define GAME_HUD_DRAW        0x0022D810u

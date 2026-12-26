@@ -9,6 +9,7 @@
 #include "extras.h"
 #include "fights.h"
 #include "game_link.h"
+#include "prompts.h"
 #include "settings.h"
 
 /* ---- saving ------------------------------------------------------------ */
@@ -78,6 +79,9 @@ int game_save_poll(void)
 #define PLAYER_INPUT    0x003B376Cu     /* the player's pad: its number, then two "ignore it" bytes */
 #define PADS            0x003CBC68u     /* 0x78 each: this frame's buttons, and at +0x12 the last frame's */
 #define PAD_START       0x10
+#define PAD_BACK        0x20            /* the game has no use for it in a scene */
+#define PAUSED          0x003B37ADu
+#define SCENES          0x003B3454u     /* the cutscene system */
 #define SKIP_ANALOG     6               /* the button the game skips with, among the analog ones */
 
 /* The game's own rule: not in the first three seconds, while the scene may
@@ -86,10 +90,30 @@ int game_save_poll(void)
 
 typedef struct { int asked; float last; } Skip;
 
-static int start_pressed(uint32_t pad)
+static int pressed_now(uint32_t pad, int button)
 {
     pad = PADS + pad * 0x78;
-    return (MEM16(pad) & PAD_START) && !(MEM16(pad + 0x12) & PAD_START);
+    return (MEM16(pad) & button) && !(MEM16(pad + 0x12) & button);
+}
+
+/* On the keyboard it is Tab, which Alt+Tab presses too. */
+static int skip_pressed(uint32_t pad)
+{
+    return pressed_now(pad, PAD_BACK) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+}
+
+/* Start did this once, so say what does now. */
+static void skip_hint(void)
+{
+    static char text[2][96];            /* the menu's thread may be reading the last one */
+    static int at;
+    char button[64];
+
+    if (!g_settings.skip_cutscenes || !prompts_skip_button(button, sizeof button))
+        return;
+    at = !at;
+    snprintf(text[at], sizeof text[at], "Press %s to skip", button);
+    menu_note(text[at]);
 }
 
 /* Once per frame of a scene t seconds in; 1 when it is to be skipped now. */
@@ -111,7 +135,7 @@ void sub_00268C40(void);
 void sub_00266970(void);                /* UIEvent::Send */
 
 /* In a level the game lets a button end a cutscene, running every event the
- * rest of it would have, but only where the scene allows it. This makes Start
+ * rest of it would have, but only where the scene allows it. This makes Back
  * that button for all of them. */
 void game_cutscene_update(void)
 {
@@ -128,7 +152,7 @@ void game_cutscene_update(void)
     } else if ((p = word(self + 0x78)) != 0)
         t = MEMF(p + 0x23C);            /* played by the engine */
 
-    if (!skip_now(&skip, t, in && !MEM8(in + 4) && !MEM8(in + 5) && start_pressed(pad)) || kind == 1) {
+    if (!skip_now(&skip, t, in && !MEM8(in + 4) && !MEM8(in + 5) && skip_pressed(pad)) || kind == 1) {
         sub_000D27F0();
         return;
     }
@@ -148,18 +172,22 @@ void game_cutscene_update(void)
 }
 
 /* A movie screen has an event for any button and one for the end of the movie.
- * Where nothing listens to the first, Start sends the second. */
+ * Where nothing listens to the first, Back sends the second. */
 void game_movie_update(void)
 {
     static Skip skip;
     const uint32_t self = g_ecx, movie = word(self + 0xE0);
     const float t = word(movie) ? MEMF(movie + 8) : 0;
-    int pressed = 0;
+    int pressed = 0, start = 0;
     uint32_t i;
 
-    for (i = 0; i < 4; i++)
-        pressed |= start_pressed(i);
+    for (i = 0; i < 4; i++) {
+        pressed |= skip_pressed(i);
+        start |= pressed_now(i, PAD_START);
+    }
     sub_00268C40();
+    if (start && word(self + 0xE0) == movie && !MEM32(self + 0xD0) && MEM32(self + 0xC4))
+        skip_hint();
     if (skip_now(&skip, t, pressed) && word(self + 0xE0) == movie && !MEM32(self + 0xD0) && MEM32(self + 0xC4)) {
         fprintf(stderr, "[game] movie skipped at %.1f s\n", t);
         g_ecx = self + 0xC4;
@@ -264,6 +292,7 @@ static const Moment s_moments[] = {
 void sub_0021D380(void);                /* CmdSend */
 void sub_00220710(void);                /* runs a line of script */
 void sub_0014DBE0(void);                /* Spyro::Update */
+void sub_00029490(void);                /* a level's update */
 void sub_00163720(void);                /* SpyroDeathState::SpawnUpdate */
 void sub_00152130(void);                /* whether a scene has the camera */
 
@@ -428,6 +457,38 @@ int game_in_scene(void)
     g_ecx = ecx;
     g_edx = edx;
     return busy;
+}
+
+int game_scene_on(void)
+{
+    const uint32_t scenes = word(SCENES);
+
+    /* Kind 1 plays behind the game: only the camera tells whether it is a scene.
+     * The others go from 0, idle, through loading and playing to the end. */
+    return game_in_scene() || (scenes && MEM32(scenes + 0x74) != 1 && (int32_t)MEM32(scenes + 0x24) > 0);
+}
+
+/* A frame of the game in a level. This is where Start opens the pause menu, so
+ * in a scene it isn't let see the button. */
+void game_level_update(void)
+{
+    const uint32_t in = word(PLAYER_INPUT);
+    uint16_t held[4];
+    uint32_t i;
+
+    if (MEM8(PAUSED) || !game_scene_on()) {
+        sub_00029490();
+        return;
+    }
+    if (in && MEM32(in) < 4 && pressed_now(MEM32(in), PAD_START) && MEM32(word(SCENES) + 0x74) != 1)
+        skip_hint();
+    for (i = 0; i < 4; i++) {
+        held[i] = MEM16(PADS + i * 0x78) & PAD_START;
+        MEM16(PADS + i * 0x78) &= ~PAD_START;
+    }
+    sub_00029490();
+    for (i = 0; i < 4; i++)
+        MEM16(PADS + i * 0x78) |= held[i];
 }
 
 /* Every frame of Spyro's. A moment often comes with Spyro in the air, a scene

@@ -96,6 +96,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_cutscene_update;
     if (xbox_va == GAME_SPYRO_UPDATE)
         return game_spyro_update;
+    if (xbox_va == GAME_LEVEL_UPDATE)
+        return game_level_update;
     if (xbox_va == GAME_SEND)
         return game_send;
     if (xbox_va == GAME_RESPAWN)

@@ -27,7 +27,7 @@ reinstalls them, adds the PS2 voices, or resets the settings.
   F10           hide or show the health and magic display
   F11           window or fullscreen (remembered; Alt+Enter too)
   F12           screenshot, into the screenshots folder beside the game
-  Start         skip a cutscene, from three seconds in
+  Create, View  skip a cutscene, from three seconds in (the touchpad or Tab too)
   PS button     save and quit (it asks first)
   F9            release the mouse (press again to capture it)
   Close window  quit to the desktop (a save in progress is finished first)
@@ -79,7 +79,7 @@ Keyboard and mouse
   Fury            F
   Breath element  1 2 3 4, or the arrow keys
   Pause           Esc
-  Back button     Tab
+  Skip a cutscene Tab (the Back button)
 
 On-screen button prompts follow whatever you used last: keys and the mouse
 when you play with them, the controller's buttons when you pick up a pad.
@@ -115,7 +115,7 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   Health and magic display    on (1) or off (0); F10 too
   Checkpoint messages         a short note when one of the extra checkpoints
                               is set
-  Skip cutscenes with Start   on (1) or off (0)
+  Skip cutscenes              on (1) or off (0)
   Extra checkpoints           more autosaves, and closer places to come back
                               to after dying, in every level on foot
   Reduced enemies             on (1): the long fights end sooner, with about

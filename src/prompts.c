@@ -19,9 +19,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "hid_sony.h"
 #include "mkb_input.h"
 #include "prompts.h"
 #include "settings.h"
+#include "xinput_xbox.h"
 
 #define SHEET_W 256
 #define SHEET_H 128
@@ -412,9 +414,148 @@ static void draw_face(Canvas *c, float x0, float y0, float x1, float y1, int sym
         }
 }
 
-uint32_t *prompts_build_style(const uint32_t *orig, uint32_t scale, int style)
+/* ---- remapped buttons -------------------------------------------------- */
+/*
+ * A Sony pad's buttons can be given each other's jobs (controller.ini and the
+ * menu). A prompt then shows the button that does the job now: the one the job
+ * belongs to if it still does it, else the first other one. The sticks can't be
+ * remapped, and the glyph of the whole D-pad stays the D-pad.
+ */
+static const struct { int cell; const char *name; } PAD_CELLS[] = {
+    { 8, "Cross" }, { 7, "Circle" }, { 9, "Square" }, { 6, "Triangle" }, { 10, "L1" }, { 0, "R1" },
+    { 1, "L2" }, { 11, "R2" }, { 12, "Create" }, { 13, "Options" },
+    { 2, "Up" }, { 3, "Right" }, { 4, "Down" }, { 5, "Left" },
+};
+#define NPAD_CELLS (sizeof PAD_CELLS / sizeof *PAD_CELLS)
+
+static int pad_cell(const char *button)
 {
-    const StyleCell *cells = style == PROMPTS_SWITCH ? SWITCH_CELLS : PS_CELLS;
+    size_t i;
+    for (i = 0; i < NPAD_CELLS; i++)
+        if (!strcmp(PAD_CELLS[i].name, button))
+            return PAD_CELLS[i].cell;
+    return -1;
+}
+
+/* The button to press for the job of the one named, or NULL when none has it. */
+static const char *button_for(const char *job)
+{
+    const char *n, *with_others = NULL;
+    DWORD bit = 0;
+    int i;
+
+    for (i = 0; (n = sony_button_name(i)) != NULL; i++)
+        if (!strcmp(n, job))
+            bit = 1u << i;
+    for (i = 0; (n = sony_button_name(i)) != NULL; i++)
+        if (!strcmp(n, job) && (sony_map_get(i) & bit))
+            return n;
+    for (i = 0; (n = sony_button_name(i)) != NULL; i++) {
+        if (sony_map_get(i) == bit)
+            return n;
+        if ((sony_map_get(i) & bit) && !with_others)
+            with_others = n;            /* it presses something else as well */
+    }
+    return with_others;
+}
+
+/* The game's own glyph of another button, as large as fits. */
+static void draw_original(Canvas *c, float x0, float y0, float x1, float y1, const uint32_t *orig, int cell)
+{
+    const float w = (float)(CELLS[cell].x1 - CELLS[cell].x0), h = (float)(CELLS[cell].y1 - CELLS[cell].y0);
+    const float fx = w / (x1 - x0), fy = h / (y1 - y0), f = fx > fy ? fx : fy;     /* texels in a pixel */
+    int x, y, i, k;
+
+    for (y = (int)y0; y < (int)y1; y++)
+        for (x = (int)x0; x < (int)x1; x++) {
+            const float u = (x + 0.5f - (x0 + x1) / 2) * f + w / 2 - 0.5f, v = (y + 0.5f - (y0 + y1) / 2) * f + h / 2 - 0.5f;
+            const int iu = (int)floorf(u), iv = (int)floorf(v);
+            float sum[4] = { 0, 0, 0, 0 };
+            for (i = 0; i < 4; i++) {
+                const int tx = iu + (i & 1), ty = iv + (i >> 1);
+                const float part = ((i & 1) ? u - iu : 1 - (u - iu)) * ((i >> 1) ? v - iv : 1 - (v - iv));
+                uint32_t p;
+                float a;
+                if (tx < 0 || ty < 0 || tx >= (int)w || ty >= (int)h)
+                    continue;
+                p = orig[(CELLS[cell].y0 + ty) * SHEET_W + CELLS[cell].x0 + tx];
+                a = part * (float)(p >> 24);
+                for (k = 0; k < 3; k++)
+                    sum[k] += a * (float)(p >> (k * 8) & 0xFF);
+                sum[3] += a;
+            }
+            if (sum[3] >= 0.5f)
+                c->px[(size_t)y * c->w + x] = (uint32_t)(sum[3] + 0.5f) << 24 | (uint32_t)(sum[2] / sum[3] + 0.5f) << 16
+                                            | (uint32_t)(sum[1] / sum[3] + 0.5f) << 8 | (uint32_t)(sum[0] / sum[3] + 0.5f);
+        }
+}
+
+/* A cap with a word above another. */
+static void draw_two(Canvas *c, float x0, float y0, float x1, float y1, const char *top, const char *bottom)
+{
+    const float s = (y1 - y0) / 32.0f;
+    const int x = (int)(x0 + 3 * s), w = (int)(x1 - x0 - 8 * s);
+
+    draw_cap(c, x0, y0, x1, y1, "");
+    draw_text(c, top, x, (int)(y0 + 3 * s), w, (int)(11 * s), CAP_TEXT);
+    draw_text(c, bottom, x, (int)(y0 + 12 * s), w, (int)(14 * s), CAP_TEXT);
+}
+
+static void draw_button(Canvas *c, float x0, float y0, float x1, float y1, const uint32_t *orig, int style, const char *button)
+{
+    /* The ones no other controller has, and those the game has no glyph of. */
+    static const struct { const char *name, *top, *bottom; } OTHERS[] = {
+        { "Touchpad", "TOUCH", "PAD" }, { "BackLeft", "BACK", "L" }, { "BackRight", "BACK", "R" },
+        { "FnLeft", "Fn", "L" }, { "FnRight", "Fn", "R" }, { "Mute", "MUTE", NULL }, { "PS", "PS", NULL },
+    };
+    const StyleCell *cells = style == PROMPTS_SWITCH ? SWITCH_CELLS : style == PROMPTS_PLAYSTATION ? PS_CELLS : NULL;
+    const int cell = pad_cell(button);
+    size_t i;
+
+    for (i = 0; cell >= 0 && cells && cells[i].cell >= 0; i++) {
+        if (cells[i].cell != cell)
+            continue;
+        if (cells[i].symbol < 0)
+            draw_cap(c, x0, y0, x1, y1, cells[i].text);
+        else
+            draw_face(c, x0, y0, x1, y1, cells[i].symbol, cells[i].text);
+        return;
+    }
+    if (cell >= 0) {
+        draw_original(c, x0, y0, x1, y1, orig, cell);
+        return;
+    }
+    for (i = 0; i < sizeof OTHERS / sizeof *OTHERS; i++)
+        if (!strcmp(OTHERS[i].name, button) && OTHERS[i].bottom) {
+            draw_two(c, x0, y0, x1, y1, OTHERS[i].top, OTHERS[i].bottom);
+            return;
+        } else if (!strcmp(OTHERS[i].name, button))
+            button = OTHERS[i].top;
+    draw_cap(c, x0, y0, x1, y1, button);        /* L3, R3 */
+}
+
+long prompts_remapped(void)
+{
+    static LONG seen = -1;
+    static int changed;
+    const LONG version = sony_map_version();
+    size_t i;
+
+    if (!xbox_InputPadSony() && !getenv("RECOMP_PROMPTS"))
+        return 0;                               /* only those can be */
+    if (version != seen) {
+        seen = version;
+        changed = 0;
+        for (i = 0; i < NPAD_CELLS; i++) {
+            const char *b = button_for(PAD_CELLS[i].name);
+            changed |= b && strcmp(b, PAD_CELLS[i].name);
+        }
+    }
+    return changed ? version + 1 : 0;
+}
+
+uint32_t *prompts_build_style(const uint32_t *orig, uint32_t scale, int style, int remapped)
+{
     Canvas c;
     size_t i;
     uint32_t x, y;
@@ -429,16 +570,19 @@ uint32_t *prompts_build_style(const uint32_t *orig, uint32_t scale, int style)
     for (y = 0; y < (uint32_t)c.h; y++)
         for (x = 0; x < (uint32_t)c.w; x++)
             c.px[(size_t)y * c.w + x] = orig[(y / scale) * SHEET_W + x / scale];
-    for (i = 0; cells[i].cell >= 0; i++) {
-        int k = cells[i].cell;
+    for (i = 0; i < NPAD_CELLS; i++) {
+        const int k = PAD_CELLS[i].cell;
+        const char *button = remapped ? button_for(PAD_CELLS[i].name) : NULL;
         float x0 = (float)(CELLS[k].x0 * (int)scale), y0 = (float)(CELLS[k].y0 * (int)scale);
         float x1 = (float)(CELLS[k].x1 * (int)scale), y1 = (float)(CELLS[k].y1 * (int)scale);
+        if (!button)
+            button = PAD_CELLS[i].name;
+        if (button == PAD_CELLS[i].name || !strcmp(button, PAD_CELLS[i].name))
+            if (style == PROMPTS_XBOX || k == 2 || k == 3 || k == 4 || k == 5)
+                continue;                       /* as the game draws it */
         for (y = (uint32_t)y0; y < (uint32_t)y1; y++)
             memset(&c.px[(size_t)y * c.w + (uint32_t)x0], 0, (size_t)(x1 - x0) * 4);
-        if (cells[i].symbol < 0)
-            draw_cap(&c, x0, y0, x1, y1, cells[i].text);
-        else
-            draw_face(&c, x0, y0, x1, y1, cells[i].symbol, cells[i].text);
+        draw_button(&c, x0, y0, x1, y1, orig, style, button);
     }
     return c.px;
 }
@@ -487,4 +631,58 @@ static int connected_style(void)
 int prompts_style(int setting)
 {
     return setting == PROMPTS_AUTO ? connected_style() : setting;
+}
+
+int prompts_showing(void)
+{
+    static int force = -2;  /* DBG: RECOMP_PROMPTS=kb|pad|ps|switch pins the prompt style */
+
+    if (force == -2) {
+        const char *p = getenv("RECOMP_PROMPTS");
+        force = !p ? -1 : !strcmp(p, "kb") ? 1 : !strcmp(p, "pad") ? 0 : !strcmp(p, "ps") ? 2
+              : !strcmp(p, "switch") ? 3 : -1;
+    }
+    if (force == 1 || (force < 0 && mkb_enabled() && mkb_last_device_keyboard()))
+        return PROMPTS_KEYBOARD;
+    return force == 2 ? PROMPTS_PLAYSTATION : force == 3 ? PROMPTS_SWITCH : force == 0 ? PROMPTS_XBOX
+         : prompts_style(g_settings.button_prompts);
+}
+
+int prompts_skip_button(char *text, size_t size)
+{
+    const int style = prompts_showing();
+    const char *b;
+
+    if (style == PROMPTS_KEYBOARD) {
+        b = mkb_binding_label(MKB_BACK);
+        snprintf(text, size, "%s", b ? b : "");
+        return b != NULL;
+    }
+    if (xbox_InputPadSony()) {
+        int i, pad = 0;
+        DWORD create = 0;
+        const char *n;
+        b = button_for("Create");
+        if (!b)
+            return 0;
+        for (i = 0; (n = sony_button_name(i)) != NULL; i++) {       /* Create comes first */
+            if (!strcmp(n, "Create"))
+                create = 1u << i;
+            if (!strcmp(n, "Touchpad"))
+                pad = (sony_map_get(i) & create) != 0;
+        }
+        if (!strcmp(b, "Create"))
+            snprintf(text, size, pad ? "Create or the touchpad" : "Create");
+        else if (!strcmp(b, "Touchpad"))
+            snprintf(text, size, "the touchpad");
+        else if (!strcmp(b, "BackLeft") || !strcmp(b, "BackRight"))
+            snprintf(text, size, "the %s back button", b[4] == 'L' ? "left" : "right");
+        else if (!strcmp(b, "FnLeft") || !strcmp(b, "FnRight"))
+            snprintf(text, size, "the %s Fn button", b[2] == 'L' ? "left" : "right");
+        else
+            snprintf(text, size, "%s", b);
+        return 1;
+    }
+    snprintf(text, size, "%s", style == PROMPTS_PLAYSTATION ? "Create (Share)" : style == PROMPTS_SWITCH ? "\xE2\x88\x92" : "View (Back)");
+    return 1;
 }

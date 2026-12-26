@@ -13,12 +13,25 @@
 uint32_t *prompts_build(const uint32_t *orig, uint32_t scale);
 
 /* The sheet with another controller's buttons (PROMPTS_PLAYSTATION or
- * PROMPTS_SWITCH): face buttons, shoulders, triggers, Back and Start. The
- * caller frees it. */
-uint32_t *prompts_build_style(const uint32_t *orig, uint32_t scale, int style);
+ * PROMPTS_SWITCH): face buttons, shoulders, triggers, Back and Start. With
+ * `remapped`, each place shows the button that does its job now, for PROMPTS_XBOX
+ * too. The caller frees it. */
+uint32_t *prompts_build_style(const uint32_t *orig, uint32_t scale, int style, int remapped);
 
 /* The controller whose buttons the prompts show (PROMPTS_XBOX,
  * PROMPTS_PLAYSTATION or PROMPTS_SWITCH), for a ButtonPrompts setting. */
 int prompts_style(int setting);
+
+/* What the prompts show at the moment: PROMPTS_KEYBOARD, or one of the above. */
+#define PROMPTS_KEYBOARD (-1)
+int prompts_showing(void);
+
+/* 0 while the controller's buttons do what they always did, else a number that
+ * is another one after each change to them. */
+long prompts_remapped(void);
+
+/* The button that skips a cutscene, in words: "Create or the touchpad", "Tab".
+ * 0 when nothing is set to it. */
+int prompts_skip_button(char *text, size_t size);
 
 #endif

@@ -26,6 +26,7 @@
 #include "kernel/nv2a_backend.h"
 #include "extras.h"
 #include "gpu_post.h"
+#include "hid_sony.h"
 #include "settings.h"
 #include "setup.h"
 #include "menu.h"
@@ -783,6 +784,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         remember_monitor(h);
         leave_exclusive();
         ShowWindow(h, SW_HIDE);
+        sony_close();
         xbox_FileWritesSettle(1500, 8000);
         setup_relaunch();
         ExitProcess(0);
@@ -1466,32 +1468,51 @@ static ID3D11ShaderResourceView *sheet_srv(uint32_t *px)
     return srv;
 }
 
+/* Drawn again when next used: for another scale, or another layout. */
+static void drop_sheets(void)
+{
+    int i;
+    unbind_srvs();
+    if (s_kb_buttons)
+        ID3D11ShaderResourceView_Release(s_kb_buttons);
+    s_kb_buttons = NULL;
+    for (i = 0; i < PROMPTS_COUNT; i++) {
+        if (s_style_buttons[i])
+            ID3D11ShaderResourceView_Release(s_style_buttons[i]);
+        s_style_buttons[i] = NULL;
+    }
+}
+
 /* Which glyph sheet the game's prompts sample: the keyboard one while the
  * keyboard or mouse was last used, else the PlayStation or Switch one
  * when ButtonPrompts asks for it (or Auto finds that maker's controller), else
- * the game's own Xbox one. */
+ * the game's own Xbox one. A controller whose buttons were given other jobs has
+ * a sheet of its own in each. */
 static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
 {
-    static int force = -2;  /* DBG: RECOMP_PROMPTS=kb|pad|ps|switch pins the prompt style */
+    static long layout;
+    long now;
     int style;
     if (!e->buttons)
         return e->srv;
-    if (force == -2) {
-        const char *p = getenv("RECOMP_PROMPTS");
-        force = !p ? -1 : !strcmp(p, "kb") ? 1 : !strcmp(p, "pad") ? 0 : !strcmp(p, "ps") ? 2
-              : !strcmp(p, "switch") ? 3 : -1;
-    }
-    if (force == 1 || (force < 0 && mkb_enabled() && mkb_last_device_keyboard())) {
+    style = prompts_showing();
+    if (style == PROMPTS_KEYBOARD) {
         if (!s_kb_buttons && s_buttons_orig)
             s_kb_buttons = sheet_srv(prompts_build(s_buttons_orig, sheet_scale()));
         return s_kb_buttons ? s_kb_buttons : e->srv;
     }
-    style = force == 2 ? PROMPTS_PLAYSTATION : force == 3 ? PROMPTS_SWITCH : force == 0 ? PROMPTS_XBOX
-          : prompts_style(g_settings.button_prompts);
-    if (style != PROMPTS_PLAYSTATION && style != PROMPTS_SWITCH)
-        return e->srv;
+    now = prompts_remapped();
+    if (now != layout) {
+        layout = now;
+        drop_sheets();
+    }
+    if (style != PROMPTS_PLAYSTATION && style != PROMPTS_SWITCH) {
+        if (!now)
+            return e->srv;
+        style = PROMPTS_XBOX;
+    }
     if (!s_style_buttons[style] && s_buttons_orig)
-        s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, sheet_scale(), style));
+        s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, sheet_scale(), style, now != 0));
     return s_style_buttons[style] ? s_style_buttons[style] : e->srv;
 }
 
@@ -1543,15 +1564,7 @@ void gpu_apply_resolution(void)
             release_depth(&s_dss[i]);
             make_depth(&s_dss[i]);
         }
-    /* The prompt sheets are drawn for a scale; they are built again when next used. */
-    if (s_kb_buttons)
-        ID3D11ShaderResourceView_Release(s_kb_buttons);
-    s_kb_buttons = NULL;
-    for (i = 0; i < PROMPTS_COUNT; i++) {
-        if (s_style_buttons[i])
-            ID3D11ShaderResourceView_Release(s_style_buttons[i]);
-        s_style_buttons[i] = NULL;
-    }
+    drop_sheets();
     s_cur_rt = NULL;
     s_cur_ds = NULL;
     s_bound = 0;

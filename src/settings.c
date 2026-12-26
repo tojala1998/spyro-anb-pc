@@ -20,7 +20,8 @@ SpyroSettings g_settings = {
     .window_width   = 1280,
     .window_height  = 720,
     .render_height  = 0,
-    .vsync          = 0,
+    .frame_rate     = FRAME_RATE_MONITOR,
+    .vsync          = VSYNC_ON,
     .texture_filter = 16,
     .antialiasing   = 1,
     .sharp_scaling  = 1,
@@ -67,7 +68,7 @@ void settings_set_frame_rate(int rate)
     char t[16];
     snprintf(t, sizeof t, "%d", rate);
     g_settings.frame_rate = rate;
-    settings_set_str("FrameRate", !rate ? "Original" : rate < 0 ? "Unlimited" : t);
+    settings_set_str("FrameRate", !rate ? "Original" : rate == FRAME_RATE_MONITOR ? "Monitor" : rate < 0 ? "Unlimited" : t);
 }
 
 int settings_frame_rate_unlocked(void)
@@ -84,20 +85,21 @@ const char *settings_display_name(int mode)
 
 const int g_render_heights[SETTINGS_RESOLUTIONS] = { 0, 480, 720, 1080, 1440, 2160, 2880 };
 
-void settings_render_size(int height, int wide, int mon_w, int mon_h, int *w, int *h)
+void settings_render_size(int height, float shape, int area_w, int area_h, int *w, int *h)
 {
+    const int original = height == 480;     /* the console's own 640x480, which it stretches */
+
     if (height <= 0) {
-        height = wide ? mon_w * 9 / 16 : mon_w * 3 / 4;
-        if (height > mon_h)
-            height = mon_h;
+        height = (int)((float)area_w / shape + 0.5f);
+        if (height > area_h)
+            height = area_h;
         if (height < 480)
             height = 480;
         if (height > 2880)
             height = 2880;
     }
     *h = height;
-    /* 480 is the console's own 640x480, which it stretches over 16:9. */
-    *w = height == 480 ? 640 : wide ? height * 16 / 9 : height * 4 / 3;
+    *w = original ? 640 : (int)((float)height * shape + 0.5f);
 }
 
 static const char *const OVERLAY_NAMES[OVERLAY_COUNT] = { "Off", "FPS", "FrameTimes", "Graph", "Breakdown", "Full" };
@@ -160,18 +162,21 @@ static const char DEFAULT_FILE[] =
     "; Window size in windowed mode. Remembered when you resize the window.\r\n"
     "WindowWidth = 1280\r\n"
     "WindowHeight = 720\r\n"
-    "; 1 = 16:9, the game's own widescreen mode. 0 = the original 4:3.\r\n"
+    "; 1 = the game's own widescreen mode. 0 = the original 4:3.\r\n"
     "Widescreen = 1\r\n"
-    "; How many lines the game is drawn with: Auto (your monitor's), 480 (the\r\n"
-    "; original), 720, 1080, 1440, 2160 (4K) or 2880. Above your monitor's own\r\n"
+    "; In widescreen: Auto fills any screen or window (16:10, 21:9, 32:9 and so on),\r\n"
+    "; 16:9 keeps the Xbox's shape, with black bars where it doesn't fit.\r\n"
+    "AspectRatio = Auto\r\n"
+    "; How many lines the game is drawn with: Auto (your screen's or window's), 480\r\n"
+    "; (the original), 720, 1080, 1440, 2160 (4K) or 2880. Above your monitor's own\r\n"
     "; resolution the picture is scaled down, which smooths jagged edges.\r\n"
     "RenderResolution = Auto\r\n"
-    "; How many frames per second: Original (59.94, the Xbox's), Unlimited or a\r\n"
-    "; number from 30 to 500.\r\n"
-    "FrameRate = Original\r\n"
+    "; How many frames per second: Monitor (its refresh rate), Original (59.94, the\r\n"
+    "; Xbox's), Unlimited or a number from 30 to 500.\r\n"
+    "FrameRate = Monitor\r\n"
     "; Off, On (no tearing, can add a little input lag), VRR (for a G-Sync or FreeSync\r\n"
     "; monitor) or Even (every frame stays on the monitor for equally long).\r\n"
-    "VSync = Off\r\n"
+    "VSync = On\r\n"
     "; Degrees added to the camera's angle, 0 to 40. Scenes keep their own.\r\n"
     "FieldOfView = 0\r\n"
     "; Sharper ground and walls at a slant: 2, 4, 8 or 16, or 0 for the original's.\r\n"
@@ -459,11 +464,15 @@ static void apply(const char *k, const char *v)
     }
     else if (!_stricmp(k, "Widescreen"))
         g_settings.widescreen = n != 0;
+    else if (!_stricmp(k, "AspectRatio"))
+        g_settings.aspect = !_stricmp(v, "16:9") ? ASPECT_16_9 : ASPECT_FIT;
     else if (!_stricmp(k, "FrameRate")) {
         if (!_stricmp(v, "Original"))
             g_settings.frame_rate = 0;
         else if (!_stricmp(v, "Unlimited"))
             g_settings.frame_rate = -1;
+        else if (!_stricmp(v, "Monitor"))
+            g_settings.frame_rate = FRAME_RATE_MONITOR;
         else if (n >= FRAME_RATE_MIN && n <= FRAME_RATE_MAX)
             g_settings.frame_rate = n;
     }

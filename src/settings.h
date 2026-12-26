@@ -18,9 +18,12 @@ const char *settings_display_name(int mode);
 /* The render resolutions on offer, by height; the first, 0, is Auto. */
 #define SETTINGS_RESOLUTIONS 7
 extern const int g_render_heights[SETTINGS_RESOLUTIONS];
-/* The pixels a RenderResolution draws, in 16:9 or 4:3. Auto matches a monitor
- * of mon_w x mon_h. */
-void settings_render_size(int height, int wide, int mon_w, int mon_h, int *w, int *h);
+/* The pixels a RenderResolution draws, for a picture of this shape (width by
+ * height). Auto fills a screen or window of area_w x area_h. */
+void settings_render_size(int height, float shape, int area_w, int area_h, int *w, int *h);
+/* The picture's shape: the screen's or window's own, or always 16:9. */
+enum { ASPECT_FIT, ASPECT_16_9, ASPECT_COUNT };
+#define WIDE (16.0f / 9.0f)
 
 /* The performance overlay, each level adding to the one before, and its corner. */
 enum { OVERLAY_OFF, OVERLAY_FPS, OVERLAY_FRAME_TIMES, OVERLAY_GRAPH, OVERLAY_BREAKDOWN, OVERLAY_FULL, OVERLAY_COUNT };
@@ -34,6 +37,7 @@ enum { VSYNC_OFF, VSYNC_ON, VSYNC_VRR, VSYNC_EVEN, VSYNC_COUNT };
 const char *settings_vsync_name(int mode);
 #define FRAME_RATE_MIN 30
 #define FRAME_RATE_MAX 500
+#define FRAME_RATE_MONITOR (-2)
 void settings_set_frame_rate(int rate);
 /* Whether the game may run at another rate than the original's. */
 int settings_frame_rate_unlocked(void);
@@ -57,8 +61,8 @@ typedef struct {
     int monitor;            /* the display the game was last on, 0 = the main one */
     int window_width;       /* client area while windowed */
     int window_height;
-    int render_height;      /* lines the game is drawn with; 0 = the monitor's */
-    int frame_rate;         /* 0 the original's, -1 no limit, or frames per second */
+    int render_height;      /* lines the game is drawn with; 0 = the screen's or window's */
+    int frame_rate;         /* 0 the original's, -1 no limit, FRAME_RATE_MONITOR, or frames per second */
     int vsync;              /* VSYNC_* */
     int field_of_view;      /* degrees added to the camera's own, 0 to FIELD_OF_VIEW_MAX */
     int texture_filter;     /* anisotropy: 2, 4, 8 or 16, or 0 for the game's own */
@@ -68,6 +72,7 @@ typedef struct {
     int glow;               /* light spilling from bright things, percent, 0 to GLOW_MAX */
     int occlusion;          /* OCCLUSION_* */
     int widescreen;         /* the game's own 16:9 mode */
+    int aspect;             /* ASPECT_*, in that mode */
     int keyboard_mouse;     /* keyboard and mouse act as player 1 */
     int button_prompts;     /* PROMPTS_*: which controller's buttons the prompts show */
     int overlay;            /* OVERLAY_*: the performance numbers on screen */

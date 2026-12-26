@@ -2,6 +2,7 @@
 /* See extras.h. */
 #include <windows.h>
 #include <xinput.h>
+#include <math.h>
 #include <stdio.h>
 
 #include "recomp/gen/recomp_types.h"
@@ -17,8 +18,14 @@
 #define HEALTH          0x003B6010u     /* and after it the most he can have */
 #define SAVE_STATE      0x0039EA68u     /* 0: no autosave under way */
 #define DEGREES         0.01745329f
+#define VIEW            0x0039F6A8u     /* -> the camera's numbers */
+#define VIEW_ASPECT     0x60u
+#define VIEW_CANVAS     0x64u           /* x, y, width and height of what 2D drawing covers */
+#define VIEW_CHANGES    0x003C8088u
 
 void sub_00280D00(void);
+void gen_00280DA0(void);
+void gen_00297FE0(void);
 void sub_001504F0(void);
 void sub_0022D810(void);
 
@@ -37,9 +44,87 @@ static int playing(void)
 }
 
 volatile float g_view_angle, g_view_near, g_view_far;
+volatile float g_picture_shape;
 
-/* The camera's angle, from top to bottom and in radians, is the first argument.
- * Scenes are framed for the angle they were made with, so they keep it. */
+/* ---- any shape of screen ------------------------------------------------- */
+/* In widescreen the game puts what is flat, from the health to the menus, on a
+ * canvas of 856 x 512 around the 640 x 512 of 4:3. A wider picture gets a wider
+ * canvas and a taller one a taller, so everything stays where it was in the
+ * middle 16:9, in the shape it had. */
+static const float CANVAS[4] = { -108, 0, 856, 512 };
+
+static int same(uint32_t at, const float *r)
+{
+    return MEMF(at) == r[0] && MEMF(at + 4) == r[1] && MEMF(at + 8) == r[2] && MEMF(at + 12) == r[3];
+}
+
+static void fit_canvas(void)
+{
+    static float last[4];
+    const uint32_t view = MEM32(VIEW), at = view + VIEW_CANVAS;
+    const float shape = g_picture_shape;
+    float r[4];
+    int i;
+
+    if (!view || shape <= 0)
+        return;
+    memcpy(r, CANVAS, sizeof r);
+    if (shape > WIDE) {
+        r[2] = CANVAS[2] * shape / WIDE;
+        r[0] = 320 - r[2] / 2;
+    } else if (shape < WIDE) {
+        r[3] = CANVAS[3] * WIDE / shape;
+        r[1] = 256 - r[3] / 2;
+    }
+    if (same(at, CANVAS) || same(at, last)) {       /* not one made for something else */
+        for (i = 0; i < 4; i++)
+            MEMF(at + i * 4) = r[i];
+        memcpy(last, r, sizeof last);
+    }
+    MEMF(view + VIEW_ASPECT) = shape;
+    MEM32(VIEW_CHANGES)++;
+}
+
+/* From here on the game draws flat things. */
+void sub_00280DA0(void)
+{
+    gen_00280DA0();
+    fit_canvas();
+}
+
+/* A corner of something flat: x, y, z. The fades to black and the shade behind
+ * menus go to the edges of 16:9 by number; they have to reach those of the screen. */
+void sub_00297FE0(void)
+{
+    const uint32_t from = MEM32(g_esp), view = MEM32(VIEW);
+
+    if (g_picture_shape > 0 && view
+        && ((from >= 0x00027B50u && from < 0x00027C30u) || (from >= 0x002285B0u && from < 0x002289C0u)
+            || (from >= 0x00269040u && from < 0x002691C0u))) {
+        const uint32_t at = view + VIEW_CANVAS;
+        const float x = MEMF(g_esp + 4), y = MEMF(g_esp + 8);
+        if (x == CANVAS[0])
+            MEMF(g_esp + 4) = MEMF(at);
+        else if (x == CANVAS[0] + CANVAS[2])
+            MEMF(g_esp + 4) = MEMF(at) + MEMF(at + 8);
+        if (y == 0)
+            MEMF(g_esp + 8) = MEMF(at + 4);
+        else if (y == CANVAS[3])
+            MEMF(g_esp + 8) = MEMF(at + 4) + MEMF(at + 12);
+    }
+    /* The picture behind the pause menu covers the screen, whatever that cuts off. */
+    if (g_picture_shape > 0 && from >= 0x002339A0u && from < 0x00233CC0u) {
+        const float k = g_picture_shape > WIDE ? g_picture_shape / WIDE : WIDE / g_picture_shape;
+        MEMF(g_esp + 4) = 320 + (MEMF(g_esp + 4) - 320) * k;
+        MEMF(g_esp + 8) = 256 + (MEMF(g_esp + 8) - 256) * k;
+    }
+    gen_00297FE0();
+}
+
+/* The camera's angle, from top to bottom and in radians, is the first argument
+ * (0: as it was). Scenes are framed for the angle they were made with, so they
+ * keep it. A screen taller than 16:9 shows more above and below, not less at the
+ * sides. */
 void set_perspective(void)
 {
     const float angle = MEMF(g_esp + 4);
@@ -48,6 +133,9 @@ void set_perspective(void)
         const float wide = angle + g_settings.field_of_view * DEGREES;
         MEMF(g_esp + 4) = wide < 120 * DEGREES ? wide : 120 * DEGREES;
     }
+    if (angle > 0 && g_picture_shape > 0 && g_picture_shape < WIDE)
+        MEMF(g_esp + 4) = 2 * atanf(tanf(MEMF(g_esp + 4) / 2) * WIDE / g_picture_shape);
+    fit_canvas();
     if (MEM32(g_esp) == 0x0002EC1Bu) {
         g_view_angle = MEMF(g_esp + 4);
         g_view_near = MEMF(g_esp + 8);

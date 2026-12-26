@@ -64,12 +64,15 @@ static int s_redo_mode, s_redo_place;   /* asked for; done between frames */
 static RECT s_windowed;
 /* Texture pixels per surface pixel. They differ in 16:9: the game draws that
  * squeezed into its 4:3 surfaces, so 2560x1440 is 640x480 times 4 and 3. */
+static int s_fixed_scale;   /* RECOMP_GPU_SCALE */
 static float s_sx = 2, s_sy = 2;
 static uint32_t px_w(uint32_t w) { return (uint32_t)((float)w * s_sx + 0.999f); }
 static uint32_t px_h(uint32_t h) { return (uint32_t)((float)h * s_sy + 0.999f); }
 /* The prompt sheets are drawn at a whole multiple. */
 static uint32_t sheet_scale(void) { return (uint32_t)((s_sx > s_sy ? s_sx : s_sy) + 0.999f); }
-static int s_widescreen;    /* the game draws 16:9 squeezed into its 4:3 buffers */
+static int s_widescreen;    /* the game squeezes a wide picture into its 4:3 buffers */
+static float s_shape = 4.0f / 3.0f;     /* the picture's, width by height */
+static WPARAM s_sizing;     /* the edge of the window the player is dragging, or 0 */
 static uint32_t s_frame;
 
 static ID3D11Buffer *s_vb, *s_vs_cb, *s_ps_cb;
@@ -722,8 +725,52 @@ static void switch_window(HWND h)
     gpu_apply_display();
 }
 
+/* Windows' own way to drag an edge holds the thread, and the game with it, until
+ * the button is let go. This one goes along with the frames. */
+static RECT s_size_from;
+static POINT s_size_at;
+
+static void size_window(void)
+{
+    const LONG least_w = 480, least_h = 360;
+    RECT r = s_size_from, now;
+    POINT p;
+
+    if (!s_sizing || !GetCursorPos(&p) || !GetWindowRect(s_hwnd, &now))
+        return;
+    if (s_sizing == HTLEFT || s_sizing == HTTOPLEFT || s_sizing == HTBOTTOMLEFT)
+        r.left = min(r.left + p.x - s_size_at.x, r.right - least_w);
+    if (s_sizing == HTRIGHT || s_sizing == HTTOPRIGHT || s_sizing == HTBOTTOMRIGHT)
+        r.right = max(r.right + p.x - s_size_at.x, r.left + least_w);
+    if (s_sizing == HTTOP || s_sizing == HTTOPLEFT || s_sizing == HTTOPRIGHT)
+        r.top = min(r.top + p.y - s_size_at.y, r.bottom - least_h);
+    if (s_sizing == HTBOTTOM || s_sizing == HTBOTTOMLEFT || s_sizing == HTBOTTOMRIGHT)
+        r.bottom = max(r.bottom + p.y - s_size_at.y, r.top + least_h);
+    if (!EqualRect(&r, &now))
+        SetWindowPos(s_hwnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_NCLBUTTONDOWN && w >= HTLEFT && w <= HTBOTTOMRIGHT && !s_fullscreen && !IsZoomed(h)
+        && GetWindowRect(h, &s_size_from) && GetCursorPos(&s_size_at)) {
+        SetCapture(h);
+        s_sizing = w;
+        return 0;
+    }
+    if (s_sizing && m == WM_CAPTURECHANGED) {
+        s_sizing = 0;
+        remember_window_size(h);
+        remember_monitor(h);
+        return 0;
+    }
+    if (s_sizing && m == WM_LBUTTONUP) {
+        size_window();
+        ReleaseCapture();
+        return 0;
+    }
+    if (s_sizing && m == WM_MOUSEMOVE)
+        return 0;
     if (m == WM_MOUSEMOVE && s_no_pointer)
         return 0;
     if (menu_message(h, m, w, l))
@@ -921,17 +968,45 @@ static ID3D11ShaderResourceView *white_view(int cube)
     return v;
 }
 
-/* The size a RenderResolution draws at, with the window where it is. */
+/* What the picture has to fill. */
+static void picture_area(int *w, int *h)
+{
+    static int was_w = 1920, was_h = 1080;
+    RECT c;
+
+    if (GetClientRect(s_hwnd, &c) && c.right > 0 && c.bottom > 0) {     /* else minimized */
+        was_w = c.right;
+        was_h = c.bottom;
+    }
+    *w = was_w;
+    *h = was_h;
+}
+
+/* The size a RenderResolution draws at, in the window as it is. */
 void gpu_render_size(int height, int *w, int *h)
 {
-    MONITORINFO mi = { sizeof mi };
-    int mw = 1920, mh = 1080;
+    int aw, ah;
+    picture_area(&aw, &ah);
+    settings_render_size(height, s_shape, aw, ah, w, h);
+}
 
-    if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
-        mw = mi.rcMonitor.right - mi.rcMonitor.left;
-        mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
-    }
-    settings_render_size(height, s_widescreen, mw, mh, w, h);
+/* The picture takes the shape of the window, from 4:3 to 32:9; past those there
+ * are black bars. */
+static void fit_shape(void)
+{
+    int w, h;
+
+    if (!s_widescreen)
+        return;
+    picture_area(&w, &h);
+    s_shape = g_settings.aspect == ASPECT_16_9 ? WIDE : (float)w / (float)h;
+    if (fabsf(s_shape - WIDE) < 0.01f)          /* 1366 x 768 */
+        s_shape = WIDE;
+    else if (s_shape < 4.0f / 3.0f)
+        s_shape = 4.0f / 3.0f;
+    else if (s_shape > 32.0f / 9.0f)
+        s_shape = 32.0f / 9.0f;
+    g_picture_shape = s_shape;
 }
 
 static void gpu_init(void)
@@ -987,9 +1062,11 @@ static void gpu_init(void)
     } else
         ShowWindow(s_hwnd, SW_SHOWNORMAL);
     e = getenv("RECOMP_GPU_SCALE");
-    if (e && atoi(e) > 0)
+    fit_shape();
+    if (e && atoi(e) > 0) {
         s_sx = s_sy = (float)atoi(e);
-    else {
+        s_fixed_scale = 1;
+    } else {
         int w, h;
         gpu_render_size(g_settings.render_height, &w, &h);
         s_sx = (float)w / 640.0f;
@@ -1076,6 +1153,7 @@ static void pump(void)
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+    size_window();
 }
 
 /* ---- surfaces -------------------------------------------------------- */
@@ -2714,7 +2792,7 @@ static void scene_occlusion(void)
         const PostImage im = as_image(s_present);
         PostView v;
         v.tan_y = tanf(g_view_angle * 0.5f);
-        v.tan_x = v.tan_y * (s_widescreen ? 16.0f / 9.0f : 4.0f / 3.0f);
+        v.tan_x = v.tan_y * s_shape;
         v.znear = g_view_near;
         v.zfar = g_view_far;
         unbind_srvs();
@@ -2878,6 +2956,19 @@ static void resize_back(void)
     make_back_view();
 }
 
+/* A window of another size or shape, by any road: the picture fits it from the
+ * next frame. While an edge is dragged the surfaces follow a few times a second. */
+static void follow_window(void)
+{
+    static DWORD last;
+
+    fit_shape();
+    if (s_fixed_scale || (s_sizing && GetTickCount() - last < 100))
+        return;
+    last = GetTickCount();
+    gpu_apply_resolution();
+}
+
 /* ---- for the performance overlay ---------------------------------------- */
 /* The graphics card's time a frame, from timestamps it leaves at both ends. The
  * answers come a few frames later, so there is a ring of them; one still
@@ -2981,7 +3072,7 @@ void gpu_quit(void)
 /* ---- the frame rate ---------------------------------------------------- */
 
 /* The refresh rate of the monitor the window is on. */
-static double refresh_rate(void)
+double gpu_refresh_rate(void)
 {
     static DWORD at;
     static double rate = 60;
@@ -3029,20 +3120,21 @@ static void loading_check(void)
 
 static double chosen_rate(void)
 {
-    return !g_settings.frame_rate ? 60000.0 / 1001 : g_settings.frame_rate < 0 ? 0 : g_settings.frame_rate;
+    return !g_settings.frame_rate ? 60000.0 / 1001 : g_settings.frame_rate == FRAME_RATE_MONITOR ? gpu_refresh_rate()
+         : g_settings.frame_rate < 0 ? 0 : g_settings.frame_rate;
 }
 
 /* How many refreshes each frame stays on screen under VSync Even. */
 static int even_refreshes(void)
 {
     const double want = chosen_rate();
-    const int n = want > 0 ? (int)(refresh_rate() / want + 0.5) : 1;
+    const int n = want > 0 ? (int)(gpu_refresh_rate() / want + 0.5) : 1;
     return n < 1 ? 1 : n > 4 ? 4 : n;
 }
 
 double gpu_frame_rate(void)
 {
-    const double r = refresh_rate(), want = chosen_rate(), vrr = r - r * r / 3600;  /* just inside its range */
+    const double r = gpu_refresh_rate(), want = chosen_rate(), vrr = r - r * r / 3600;  /* just inside its range */
 
     switch (g_settings.vsync) {
     case VSYNC_ON:   return want > 0 && want < r * 0.99 ? want : r;     /* 59.94 is 60 on a 60 Hz one */
@@ -3066,7 +3158,7 @@ double gpu_beat(int *monitor)
 {
     const double rate = gpu_frame_rate();
 
-    *monitor = g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= refresh_rate());
+    *monitor = g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= gpu_refresh_rate());
     return rate > 0 ? 1 / rate : 0;
 }
 
@@ -3093,7 +3185,7 @@ static int64_t limit_frames(void)
     }
     if (s_load_free)
         rate = 500;                             /* not without a limit: a few of its waits count frames */
-    else if (g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= refresh_rate()))
+    else if (g_settings.vsync == VSYNC_EVEN || (g_settings.vsync == VSYNC_ON && rate >= gpu_refresh_rate()))
         rate = 0;                               /* the monitor does the waiting */
     if (rate != was)
         next.QuadPart = 0;
@@ -3144,6 +3236,7 @@ static void gpu_flip(void)
         resize_back();
     if (enter_exclusive())              /* the buffers have to be made again for it */
         resize_back();
+    follow_window();
     luma_check();
     bloom_check();
     dump_end();
@@ -3157,7 +3250,7 @@ static void gpu_flip(void)
     ID3D11DeviceContext_ClearRenderTargetView(s_ctx, s_back_rtv, black);
     if (s_present && rc.right > 0 && rc.bottom > 0) {
         float cw = (float)rc.right, ch = (float)rc.bottom;
-        float want = s_widescreen ? 16.0f / 9.0f : (float)s_present->lw / (float)s_present->lh;
+        float want = s_shape;
         float vw = cw / ch > want ? ch * want : cw, vh = cw / ch > want ? ch : cw / want;
         D3D11_MAPPED_SUBRESOURCE m;
         float *u;

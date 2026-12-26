@@ -99,11 +99,13 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   Display mode                Windowed, Borderless or Exclusive; F11 and
                               resizing the window are remembered
   Monitor                     the game opens on the one you closed it on
-  Widescreen                  the game's own 16:9 mode (1) or 4:3 (0)
+  Aspect ratio                Auto fills any screen or window, ultrawide and
+                              16:10 included; 16:9 keeps the Xbox's shape
+  Widescreen                  the game's own widescreen mode (1) or 4:3 (0)
   Render resolution           how many pixels the game is drawn with; Auto
-                              matches your monitor
-  Frame rate                  Original (60, the Xbox's), a preset, your own
-                              number, or no limit
+                              matches your screen or window
+  Frame rate                  your monitor's, Original (60, the Xbox's), a
+                              preset, your own number, or no limit
   VSync                       On: no tearing, slightly more input lag. VRR: for
                               a G-Sync or FreeSync monitor. Even: every frame
                               stays on screen for equally long

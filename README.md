@@ -38,14 +38,19 @@ The first time it starts, the game asks where your copy of the game is. Windows
   for Sony and Nintendo pads, or set under Button prompts).
 - **F1**, or **L3 + R3** on a controller, opens the settings and freezes the
   game, sound and cutscenes included, until you close them:
-  display mode (windowed, borderless or exclusive), monitor, render resolution
+  display mode (windowed, borderless or exclusive), monitor, aspect ratio, render resolution
   (up to 5120x2880), frame rate, VSync, field of view, the picture options below,
   button prompts, the performance overlay, skipping cutscenes, extra
   checkpoints, inverting the camera, keyboard and mouse, and what every
   PlayStation button does. Those apply at once. Widescreen, language, skipping
   the logo movies, console region and the log need a restart, and say so;
   **Restart game** is in the same menu.
-- **Any frame rate:** the Xbox's 60, presets up to 240, your own number, or no
+- **Any screen or window:** it starts borderless, at your monitor's resolution and
+  refresh rate. 16:10, 21:9 and 32:9 are filled with nothing stretched: you see
+  more of the world, while the health, menus and movies keep their shape in the
+  middle. Drag the window to any size and the picture follows. 16:9 with black
+  bars is under F1 > Display > Aspect ratio.
+- **Any frame rate:** your monitor's, the Xbox's 60, presets up to 240, your own number, or no
   limit. The game keeps its speed. VSync can be off, on, **VRR** (stays inside a
   G-Sync or FreeSync monitor's range) or **Even frames** (every frame is on
   screen for the same number of refreshes). How fast it gets depends mostly on
@@ -121,7 +126,7 @@ See [installer/README.txt](installer/README.txt) for the full player notes.
 
 ## Building
 
-Needs Visual Studio 2022 (C++, x64 tools), CMake 3.20+, Python 3 with Capstone,
+Needs Visual Studio 2022 or its Build Tools (C++, x64 tools), CMake 3.20+, Python 3 with Capstone,
 and your own copy of the game. The first configure downloads RmlUi and FreeType.
 
 1. Clone the runtime branch beside this repository:

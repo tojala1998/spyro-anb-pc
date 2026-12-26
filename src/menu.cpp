@@ -87,8 +87,12 @@ void save_flag(int *v, const char *key, int n)
 
 String on_off(int, int v) { return v ? "On" : "Off"; }
 
-const int SIZES[][2] = { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } };
-const int NSIZES = (int)(sizeof SIZES / sizeof *SIZES);
+/* 16:9, 16:10, 21:9 and 32:9. Those no monitor has room for are left out (add_items). */
+const int ALL_SIZES[][2] = {
+    { 1280, 720 }, { 1280, 800 }, { 1600, 900 }, { 1680, 1050 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 },
+    { 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 }, { 3840, 2160 }, { 5120, 1440 }, { 5120, 2160 },
+};
+int SIZES[sizeof ALL_SIZES / sizeof *ALL_SIZES][2], NSIZES;
 
 int size_get(int)
 {
@@ -123,7 +127,7 @@ String monitor_text(int, int v)
 }
 
 /* The frame rates on offer. The last row is a number of the player's own. */
-const int RATES[] = { 0, 60, 75, 90, 100, 120, 144, 165, 240, -1 };
+const int RATES[] = { FRAME_RATE_MONITOR, 0, 60, 75, 90, 100, 120, 144, 165, 240, -1 };
 const int RATE_CUSTOM = (int)(sizeof RATES / sizeof *RATES), RATE_COUNT = RATE_CUSTOM + 1;
 bool s_custom_rate;
 
@@ -148,7 +152,8 @@ void rate_set(int, int v)
 
 String rate_text(int, int v)
 {
-    return v == RATE_CUSTOM ? "Custom" : !RATES[v] ? "Original" : RATES[v] < 0 ? "Unlimited" : CreateString("%d", RATES[v]);
+    return v == RATE_CUSTOM ? "Custom" : RATES[v] == FRAME_RATE_MONITOR ? CreateString("Match monitor (%d)", (int)(gpu_refresh_rate() + 0.5))
+         : !RATES[v] ? "Original" : RATES[v] < 0 ? "Unlimited" : CreateString("%d", RATES[v]);
 }
 
 int resolution_get(int)
@@ -287,12 +292,16 @@ void add_items()
         s_items.push_back({ tab, label, help, when, 2, get, set, on_off, 0, PICK });
     };
 
-    int sizes = 0, w, h, big_w = 0, big_h = 0;
-    for (int i = 0; i < gpu_monitor_count(); i++)
-        if (gpu_monitor_size(i, &w, &h) && w > big_w)
-            big_w = w, big_h = h;
-    while (sizes < NSIZES && (!sizes || (SIZES[sizes][0] <= big_w && SIZES[sizes][1] <= big_h)))
-        sizes++;
+    NSIZES = 0;
+    for (const auto &size : ALL_SIZES) {
+        int w, h, fits = !NSIZES;
+        for (int i = 0; i < gpu_monitor_count(); i++)
+            fits |= gpu_monitor_size(i, &w, &h) && size[0] <= w && size[1] <= h;
+        if (fits) {
+            SIZES[NSIZES][0] = size[0];
+            SIZES[NSIZES++][1] = size[1];
+        }
+    }
 
     s_items.push_back({ TAB_DISPLAY, "Display mode",
         "How the game sits on your screen. F11 switches to a window and back.",
@@ -312,21 +321,21 @@ void add_items()
                  : v == DISPLAY_BORDERLESS ? "Fills the monitor, and is quick to switch away from."
                                            : "Gives the game the monitor to itself.";
         } });
-    s_items.push_back({ TAB_DISPLAY, "Window size", "You can also drag the window's edges.",
-        LIVE, sizes, size_get, size_set, size_text, 0, PICK,
+    s_items.push_back({ TAB_DISPLAY, "Window size", "You can also drag the window's edges to any size or shape. The picture fits itself to it.",
+        LIVE, NSIZES, size_get, size_set, size_text, 0, PICK,
         [] { return g_settings.display_mode == DISPLAY_WINDOWED; } });
     s_items.push_back({ TAB_DISPLAY, "Monitor",
         "The screen the game is on. It opens again on the one you closed it on, so this is only a quick way to switch.",
         LIVE, gpu_monitor_count(), [](int) { return g_settings.monitor; },
         [](int, int v) { save_flag(&g_settings.monitor, "Monitor", v); gpu_apply_window(); }, monitor_text, 0, PICK });
     s_items.push_back({ TAB_DISPLAY, "Render resolution",
-        "How many pixels the game is drawn with. Auto matches your monitor. Above that, the picture is scaled down to fit, "
-        "which smooths jagged edges but needs a faster graphics card. The sizes follow the Widescreen setting.",
+        "How many pixels the game is drawn with. Auto matches your screen, or the window. Above that, the picture is scaled down "
+        "to fit, which smooths jagged edges but needs a faster graphics card.",
         LIVE, SETTINGS_RESOLUTIONS, resolution_get, resolution_set, resolution_text, 0, PICK });
     s_custom_rate = rate_index(g_settings.frame_rate) < 0;
     s_items.push_back({ TAB_DISPLAY, "Frame rate",
-        "How many frames per second the game runs at. Original is the Xbox's 60. Higher is smoother and answers faster, and "
-        "needs a faster PC. If something in the game moves too fast or too slow, go back to Original.",
+        "How many frames per second the game runs at. Match monitor follows its refresh rate. Original is the Xbox's 60. Higher "
+        "is smoother and answers faster, and needs a faster PC. If something in the game moves too fast or too slow, go back to Original.",
         LIVE, RATE_COUNT, rate_get, rate_set, rate_text, 0, PICK });
     s_items.push_back({ TAB_DISPLAY, "Custom frame rate", "Hold left or right to move faster.",
         LIVE, FRAME_RATE_MAX - FRAME_RATE_MIN + 1,
@@ -390,9 +399,18 @@ void add_items()
         [](int, int v) { g_settings.sharp_scaling = v; settings_set_str("Scaling", v ? "Sharp" : "Smooth"); },
         [](int, int v) { return String(v ? "Sharp" : "Smooth"); }, 0, CHOICE, nullptr,
         [](int v) { return v ? "Keeps detail, and smooths edges best from a high render resolution." : "Softer. How this port did it before."; } });
-    s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own 16:9 mode, or the original 4:3 picture.", RESTART, 2,
+    if (g_picture_shape > 0)
+        s_items.push_back({ TAB_DISPLAY, "Aspect ratio", "The shape of the picture.", LIVE, ASPECT_COUNT,
+            [](int) { return g_settings.aspect; },
+            [](int, int v) { g_settings.aspect = v; settings_set_str("AspectRatio", v == ASPECT_16_9 ? "16:9" : "Auto"); },
+            [](int, int v) { return String(v == ASPECT_16_9 ? "16:9" : "Auto"); }, 0, CHOICE, nullptr,
+            [](int v) {
+                return v == ASPECT_16_9 ? "The Xbox's widescreen, with black bars where it doesn't fit."
+                                        : "Fills any screen or window. You see more of the world on an ultrawide or 16:10 one.";
+            } });
+    s_items.push_back({ TAB_DISPLAY, "Widescreen", "The game's own widescreen mode, or the original 4:3 picture.", RESTART, 2,
         [](int) { return g_settings.widescreen; }, [](int, int v) { save_flag(&g_settings.widescreen, "Widescreen", v); },
-        [](int, int v) { return String(v ? "16:9" : "4:3"); }, 0, CHOICE });
+        [](int, int v) { return String(v ? "On" : "Original 4:3"); }, 0, CHOICE });
 
     s_items.push_back({ TAB_INTERFACE, "Performance overlay",
         "Shows how the game is running while you play. Each level adds to the one before.", LIVE, OVERLAY_COUNT,

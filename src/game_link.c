@@ -8,6 +8,7 @@
 #include "recomp/gen/recomp_types.h"
 #include "extras.h"
 #include "fights.h"
+#include "fight_saves.h"
 #include "game_link.h"
 #include "prompts.h"
 #include "settings.h"
@@ -364,6 +365,7 @@ void game_send(void)
         snprintf(message, sizeof message, "%s", (const char *)XBOX_PTR(MEM32(argv + 4)));
         id = atoi((const char *)XBOX_PTR(MEM32(argv + 8)));
     }
+    fight_send(argc, argv);
     /* leave out those that a reduced fight does without */
     for (i = 2; i < argc && i < sizeof to / sizeof *to; i++) {
         to[i] = MEM32(argv + 4 * i);
@@ -389,17 +391,13 @@ void game_send(void)
             break;
         if (m->save)
             autosave(m);
-        else {
-            s_mark.cp = word(CHECKPOINT);
-            s_mark.due = s_mark.cp != 0;
-            s_mark.quiet = 0;
-            s_mark.still = 0;
-        }
+        else
+            game_checkpoint_soon(0);
         break;
     }
 }
 
-static int on_ground(uint32_t self)
+int game_standing(uint32_t self)
 {
     const uint32_t states = word(self + SPYRO_STATES), now = word(self + SPYRO_STATE);
 
@@ -420,6 +418,25 @@ int game_checkpoint_here(void)
     s_mark.quiet = 1;                   /* the menu says so */
     s_mark.due = s_mark.cp != 0;
     return s_mark.due;
+}
+
+/* Dying comes back to where Spyro next stands. */
+void game_checkpoint_soon(int quiet)
+{
+    s_mark.cp = word(CHECKPOINT);
+    s_mark.due = s_mark.cp != 0;
+    s_mark.quiet = quiet;
+    s_mark.still = 0;
+}
+
+/* Has Spyro come out there, now that a level begins and later after dying. */
+void game_start_from(const float *pos, const float *axes)
+{
+    s_back.cp = word(CHECKPOINT);
+    memcpy(s_back.pos, pos, sizeof s_back.pos);
+    memcpy(s_back.axes, axes, sizeof s_back.axes);
+    memcpy(AT(s_back.cp + CP_SPAWN_POS), s_back.pos, sizeof s_back.pos);
+    s_mark.due = 0;
 }
 
 int game_go_to_checkpoint(void)
@@ -492,6 +509,7 @@ void game_level_update(void)
     uint16_t held[4];
     uint32_t i;
 
+    fight_level_update();
     if (MEM8(PAUSED) || (!game_scene_on() && !MEM8(NO_PAUSE))) {
         sub_00029490();
         return;
@@ -520,6 +538,7 @@ void game_spyro_update(void)
     if (InterlockedExchange(&s_return, 0))
         go_to_checkpoint(self);
     extras_spyro_update();
+    fight_spyro_update(self);
     if (!s_mark.due)
         return;
     if (word(CHECKPOINT) != s_mark.cp) {        /* touched another: that one is newer */
@@ -528,7 +547,7 @@ void game_spyro_update(void)
     }
     busy = game_in_scene();
     m = word(self + PROP_MATRIX);
-    if (busy || !m || word(word(GAME_STATE)) != IN_GAME || !on_ground(self) || MEMF(m + 0x34) - s_mark.y > 1.0f
+    if (busy || !m || word(word(GAME_STATE)) != IN_GAME || !game_standing(self) || MEMF(m + 0x34) - s_mark.y > 1.0f
         || MEMF(m + 0x34) - s_mark.y < -1.0f) {
         s_mark.still = 0;
         s_mark.y = m ? MEMF(m + 0x34) : 0;

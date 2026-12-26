@@ -65,8 +65,11 @@ The first time it starts, the game asks where your copy of the game is. Windows
   corner fills up while you do. **Start pauses any cutscene**, movies too.
 - **Remapped buttons show in the game's prompts**: give a PlayStation controller's
   button another job, and the prompt for that job shows that button. Menus always show and use the original ones.
-- **More checkpoints** in every level on foot: a dozen more autosaves, and dying
-  brings you back to the last big fight you won or puzzle you solved.
+- **A save before and after every fight** in the swamp, Dante's Freezer, Tall
+  Plains and Concurrent Skies. Loading brings you back to that spot with the level
+  as you left it, not to the start of the section, and so does dying. Munitions
+  Forge has a few more autosaves and checkpoints than the original instead. Boss
+  fights and the flying levels keep the game's own saves.
 - **Shorter loading:** a level loads in less than half the time.
 - **A wider view**, up to 40 degrees more.
 - **A cleaner picture**, each part with its own setting under F1 > Display:
@@ -177,6 +180,7 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - the menu, quit prompt and overlay: `src/menu.cpp`, `src/menu.h`, `res/ui/menu.rcss`
 - the performance numbers: `src/perf.c`, `src/perf.h`
 - saving, checkpoints, cutscene skipping and the camera: `src/game_link.c`, `src/game_link.h`
+- the saves before and after fights: `src/fight_saves.c`, `src/fight_saves.h`
 - frame rates: `src/framerate.c`, `src/redirect.h`
 - field of view, damage, the light bar and switching away: `src/extras.c`, `src/extras.h`
 - reduced and weaker enemies: `src/fights.c`, `src/fights.h`

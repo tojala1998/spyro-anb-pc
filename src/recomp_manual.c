@@ -23,6 +23,7 @@
 #include <stddef.h>   /* ptrdiff_t */
 
 #include "fights.h"
+#include "fight_saves.h"
 #include "game_link.h"
 #include "save_settings.h"
 
@@ -101,6 +102,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_level_update;
     if (xbox_va == GAME_SEND)
         return game_send;
+    if (xbox_va == GAME_ENABLE)
+        return game_enable;
     if (xbox_va == GAME_RESPAWN)
         return game_respawn;
     if (xbox_va == GAME_SPIN_UPDATE)

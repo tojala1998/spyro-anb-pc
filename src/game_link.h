@@ -55,6 +55,8 @@ int game_in_scene(void);
 /* The player is playing: in a level, with no menu of the game's and no scene. On
  * the game's thread only. */
 int game_in_play(void);
+/* Spyro has his feet on the ground. */
+int game_standing(uint32_t spyro);
 /* Any cutscene is on, a movie too, whoever has the camera. */
 int game_scene_on(void);
 
@@ -73,6 +75,10 @@ void game_script(const char *line);
  * him back to that place. 0 when it can't be done now. */
 int game_checkpoint_here(void);
 int game_go_to_checkpoint(void);
+/* The same once he stands still for a moment, with the few words or without. */
+void game_checkpoint_soon(int quiet);
+/* Has the checkpoint bring Spyro out there, facing the way of the three axes. */
+void game_start_from(const float *pos, const float *axes);
 
 /* The camera following the right stick. */
 #define GAME_CAMERA_ADJUST   0x00036A60u    /* GameCamera2::PlayerAdjustUpdate */

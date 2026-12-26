@@ -117,8 +117,11 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   Checkpoint messages         a short note when one of the extra checkpoints
                               is set
   Skip cutscenes              on (1) or off (0)
-  Extra checkpoints           more autosaves, and closer places to come back
-                              to after dying, in every level on foot
+  Extra checkpoints           saves before and after a fight, and dying or
+                              loading brings you back there. Munitions Forge
+                              and the bosses keep their regular checkpoints.
+                              If a save ever leaves you stuck, turn this off
+                              and load it: it starts the section over
   Reduced enemies             on (1): the long fights end sooner, with about
                               half as many enemies. Off (0) is the original.
                               Counts from the next time a level loads
@@ -150,7 +153,9 @@ Saves
 Saves are kept in %LOCALAPPDATA%\xboxrecomp (F1, Save & Quit, Open saves
 folder). Uninstalling leaves them alone.
 
-The camera and controls of each save are in SaveSettings.ini in there.
+The camera and controls of each save are in SaveSettings.ini in there, and the
+spot each save comes back to is in its FightSave file. Without that file, or with
+a backup, a save starts at the beginning of its section.
 
 When the game starts, it copies them to the Backups folder in there if they have
 changed since the last copy, and keeps the ten newest copies. To go back to one,

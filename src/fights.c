@@ -5,6 +5,7 @@
 
 #include "recomp/gen/recomp_types.h"
 #include "fights.h"
+#include "fight_saves.h"
 #include "settings.h"
 
 #define LOADED_SECTION  0x003B9E44u     /* the one being played; its name comes first */
@@ -227,6 +228,7 @@ void game_spawner_load(void)
 {
     const uint32_t self = g_ecx, once = MEM32(self + SPAWNER_AT_ONCE);
 
+    fight_spawner(self);
     load(sub_0023B010, SPAWNER, SPAWNER_TOTAL);
     if (MEM32(self + SPAWNER_AT_ONCE) != once)
         MEM32(self + SPAWNER_AT_ONCE) = cut(ONCE, (int)MEM32(self - SPAWNER_AT + OBJECT_ID), self, MEM32(self + SPAWNER_AT_ONCE));
@@ -289,6 +291,7 @@ void sub_0023B180(void)
         if (g_settings.reduced_enemies)
             s_challenge[i].spawner = g_ecx;
     }
+    fight_spawner(g_ecx);
     gen_0023B180();
 }
 

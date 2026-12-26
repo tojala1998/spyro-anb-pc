@@ -18,6 +18,7 @@
 
 #include "recomp/gen/recomp_types.h"
 #include "dev.h"
+#include "fight_saves.h"
 #include "hid_sony.h"
 #include "save_settings.h"
 #include "settings.h"
@@ -385,6 +386,7 @@ void sub_0014B1B0(void)
         put_port(&s_sets[OLDER]);
     ReleaseSRWLockExclusive(&s_lock);
 
+    fight_loading(save, known ? (int)slot : -1);
     gen_0014B1B0();
 
     AcquireSRWLockExclusive(&s_lock);

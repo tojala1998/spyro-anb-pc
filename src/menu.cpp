@@ -506,8 +506,8 @@ void add_items()
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
     flag(TAB_GAME, "Extra checkpoints",
-         "More autosaves in every level on foot, and dying brings you back to where you last won a big fight or solved a "
-         "puzzle. Off leaves only the game's own.", LIVE,
+         "Saves before and after each fight; dying or loading brings you back there. Not in Munitions Forge or at bosses. "
+         "Stuck after loading? Turn this off and load again: the section starts over.", LIVE,
          [](int) { return g_settings.extra_checkpoints; },
          [](int, int v) { save_flag(&g_settings.extra_checkpoints, "ExtraCheckpoints", v); });
     flag(TAB_GAME, "Reduced enemies",

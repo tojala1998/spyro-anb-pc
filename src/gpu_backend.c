@@ -1409,7 +1409,7 @@ typedef struct TexEntry {
 /* The keyboard version of the controller glyph sheet, built the first time
  * it is needed from the controller sheet's decoded pixels. */
 static uint32_t *s_buttons_orig;
-static ID3D11ShaderResourceView *s_kb_buttons, *s_style_buttons[PROMPTS_COUNT];
+static ID3D11ShaderResourceView *s_kb_buttons, *s_style_buttons[2][PROMPTS_COUNT];     /* 1: remapped */
 
 const uint32_t *gpu_buttons_sheet(void)
 {
@@ -1481,10 +1481,11 @@ static void drop_sheets(void)
     if (s_kb_buttons)
         ID3D11ShaderResourceView_Release(s_kb_buttons);
     s_kb_buttons = NULL;
-    for (i = 0; i < PROMPTS_COUNT; i++) {
-        if (s_style_buttons[i])
-            ID3D11ShaderResourceView_Release(s_style_buttons[i]);
-        s_style_buttons[i] = NULL;
+    for (i = 0; i < 2 * PROMPTS_COUNT; i++) {
+        ID3D11ShaderResourceView **b = &s_style_buttons[i / PROMPTS_COUNT][i % PROMPTS_COUNT];
+        if (*b)
+            ID3D11ShaderResourceView_Release(*b);
+        *b = NULL;
     }
 }
 
@@ -1496,6 +1497,7 @@ static void drop_sheets(void)
 static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
 {
     static long layout;
+    ID3D11ShaderResourceView **sheet;
     long now;
     int style;
     if (!e->buttons)
@@ -1507,7 +1509,7 @@ static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
         return s_kb_buttons ? s_kb_buttons : e->srv;
     }
     now = prompts_remapped();
-    if (now != layout) {
+    if (now && now != layout) {         /* menus go without, and don't lose the ones drawn */
         layout = now;
         drop_sheets();
     }
@@ -1516,9 +1518,10 @@ static ID3D11ShaderResourceView *tex_srv(const TexEntry *e)
             return e->srv;
         style = PROMPTS_XBOX;
     }
-    if (!s_style_buttons[style] && s_buttons_orig)
-        s_style_buttons[style] = sheet_srv(prompts_build_style(s_buttons_orig, sheet_scale(), style, now != 0));
-    return s_style_buttons[style] ? s_style_buttons[style] : e->srv;
+    sheet = &s_style_buttons[now != 0][style];
+    if (!*sheet && s_buttons_orig)
+        *sheet = sheet_srv(prompts_build_style(s_buttons_orig, sheet_scale(), style, now != 0));
+    return *sheet ? *sheet : e->srv;
 }
 
 /* A new render resolution while the game runs, between two frames. Surfaces keep

@@ -27,7 +27,7 @@ reinstalls them, adds the PS2 voices, or resets the settings.
   F10           hide or show the health and magic display
   F11           window or fullscreen (remembered; Alt+Enter too)
   F12           screenshot, into the screenshots folder beside the game
-  Cross, A      skip a cutscene: hold it for three seconds (Space on the keyboard)
+  Cross, A      skip a cutscene: hold it for a second (Space on the keyboard)
   Start         pause, in a cutscene too
   PS button     save and quit (it asks first)
   F9            release the mouse (press again to capture it)
@@ -80,7 +80,7 @@ Keyboard and mouse
   Fury            F
   Breath element  1 2 3 4, or the arrow keys
   Pause           Esc
-  Skip a cutscene Tab (the Back button)
+  Skip a cutscene hold Space for a second
 
 On-screen button prompts follow whatever you used last: keys and the mouse
 when you play with them, the controller's buttons when you pick up a pad.
@@ -129,6 +129,7 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
                               half times or double
   When you switch away        keep playing, go quiet, or pause
   Invert camera up and down   for the right stick
+  Invert camera left and right  the same as in the game's own options
   Controller light bar        the colour of Spyro's breath, on a PlayStation
                               controller
   Skip intro movies           straight to the title screen

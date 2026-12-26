@@ -197,49 +197,67 @@ String button_label(const char *name)
     return name;
 }
 
-/* "Cross", "Cross, L1" or "None", as controller.ini spells it. */
-String targets_text(DWORD map)
+/* What a button can do in the game, and the button that does it there. The game
+ * has no use for R1, L3, R3 and Create. */
+const struct { const char *name, *does; } JOBS[] = {
+    { "None", "Nothing" },
+    { "Cross", "Jump, glide" }, { "Circle", "Melee attack" }, { "Square", "Breath" }, { "Triangle", "Long-range breath" },
+    { "L1", "Fury" }, { "R2", "Charge, speed up" }, { "L2", "Strafe, slow down" },
+    { "Up", "Choose fire" }, { "Right", "Choose electricity" }, { "Down", "Choose ice" }, { "Left", "Choose earth" },
+    { "Options", "Pause" },
+};
+const int NJOBS = (int)(sizeof JOBS / sizeof *JOBS);
+
+DWORD job_bit(int job)
 {
-    String t;
     for (int i = 0; i < sony_target_count(); i++)
-        if (map & (1u << i))
-            t += (t.empty() ? "" : ", ") + String(sony_button_name(i));
-    return t.empty() ? "None" : t;
+        if (!strcmp(sony_button_name(i), JOBS[job].name))
+            return 1u << i;
+    return 0;
 }
 
 int button_get(int b)
 {
-    DWORD map = sony_map_get(b);
-    if (!map)
-        return 0;
-    for (int i = 0; i < sony_target_count(); i++)
-        if (map == 1u << i)
-            return i + 1;
-    return -1;                      /* several at once, from controller.ini */
+    const DWORD map = sony_map_get(b);
+    int job = 0;
+    for (int i = 1; i < NJOBS; i++)
+        if (map & job_bit(i)) {
+            if (job)
+                return -1;              /* several at once, from controller.ini */
+            job = i;
+        }
+    return job;
 }
 
 void button_set(int b, int v)
 {
-    sony_map_set(b, v ? 1u << (v - 1) : 0);
-    settings_set_pad(sony_button_name(b), targets_text(sony_map_get(b)).c_str());
+    sony_map_set(b, job_bit(v));
+    settings_set_pad(sony_button_name(b), JOBS[v].name);
 }
 
 String button_value(int b, int v)
 {
-    return v < 0 ? targets_text(sony_map_get(b)) : v ? String(sony_button_name(v - 1)) : String("None");
+    String t;
+    if (v >= 0)
+        return JOBS[v].does;
+    for (int i = 1; i < NJOBS; i++)
+        if (sony_map_get(b) & job_bit(i))
+            t += (t.empty() ? "" : " + ") + String(JOBS[i].does);
+    return t;
 }
 
 void buttons_reset(int, int)
 {
     for (int b = 0; b < s_nbuttons; b++) {
         char to[32];
-        int v = 0;
+        DWORD map = 0;
         if (!settings_default_pad(sony_button_name(b), to, sizeof to))
             continue;
         for (int i = 0; i < sony_target_count(); i++)
             if (!strcmp(to, sony_button_name(i)))
-                v = i + 1;
-        button_set(b, v);
+                map = 1u << i;
+        sony_map_set(b, map);
+        settings_set_pad(sony_button_name(b), to);
     }
 }
 
@@ -455,7 +473,7 @@ void add_items()
         [](int, int v) { g_settings.button_prompts = v; settings_set_str("ButtonPrompts", settings_prompts_name(v)); },
         [](int, int v) { return String(settings_prompts_name(v)); }, 0, CHOICE });
     flag(TAB_GAME, "Skip cutscenes",
-         "Hold Cross (A on an Xbox controller, Space on the keyboard) for three seconds to end any cutscene, even one the "
+         "Hold Cross (A on an Xbox controller, Space on the keyboard) for a second to end any cutscene, even one the "
          "game doesn't let you skip. Off leaves it to the game.", LIVE,
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
@@ -508,10 +526,14 @@ void add_items()
         LIVE, 0, nullptr, [](int, int) { ask_open(THEN_FILES); }, nullptr, 0, ACTION });
 
     flag(TAB_CONTROLS, "Invert camera up and down",
-         "Turns around what up and down on the right stick do to the camera, but not the mouse. Left and right have their own setting in the "
-         "game's options.", LIVE,
+         "Turns around what up and down on the right stick do to the camera, but not the mouse.", LIVE,
          [](int) { return g_settings.invert_camera_y; },
          [](int, int v) { save_flag(&g_settings.invert_camera_y, "InvertCameraY", v); invert_mouse(); });
+    flag(TAB_CONTROLS, "Invert camera left and right",
+         "Turns around what left and right on the right stick and the mouse do to the camera. The same as Camera Left/Right in the game's own "
+         "options, and remembered whichever save you load.", LIVE,
+         [](int) { return game_camera_x_inverted(); },
+         [](int, int v) { game_camera_x_invert(v); });
     flag(TAB_CONTROLS, "Keyboard and mouse",
          "Plays as player 1 with the keyboard and mouse. While this is on the game holds the mouse; F9 lets it go.", LIVE,
          [](int) { return g_settings.keyboard_mouse; },
@@ -547,9 +569,9 @@ void add_items()
             const String label = button_label(sony_button_name(b));
             if ((label.compare(0, 5, "Edge:") == 0) == (pass == 0))
                 s_items.push_back({ TAB_BUTTONS, label,
-                    strcmp(sony_button_name(b), "PS") ? "What this button does in the game."
-                        : "What this button does in the game. On None, it asks whether to save and quit.",
-                    LIVE, sony_target_count() + 1, button_get, button_set, button_value, b, PICK });
+                    strcmp(sony_button_name(b), "PS") ? "What this button does while you play. In menus every button does what it always did."
+                        : "What this button does while you play. Set to Nothing, it asks whether to save and quit.",
+                    LIVE, NJOBS, button_get, button_set, button_value, b, PICK });
         }
     s_items.push_back({ TAB_BUTTONS, "Reset all buttons", "Puts every button back to the port's own layout.", LIVE, 0,
         nullptr, buttons_reset, nullptr, 0, ACTION });
@@ -1295,7 +1317,6 @@ void refresh()
         Rml::Element *e = s_doc->GetElementById(CreateString("r%d", i));
         e->SetClass("sel", i == s_sel[s_tab]);
         e->SetClass("changed", changed(r));
-        e->SetClass("held", s_tab == TAB_BUTTONS && r.count && ((s_held >> r.arg) & 1));
         if (r.count)
             e->QuerySelector("value")->SetInnerRML(r.text(r.arg, r.get(r.arg)));
         if (i == s_sel[s_tab])
@@ -1304,7 +1325,7 @@ void refresh()
 
     t = "<h1>" + it.label + "</h1><p>" + it.help + "</p>";
     if (s_tab == TAB_BUTTONS)
-        t += s_pad == 2 ? "<p>Press a button on the controller and its row lights up.</p>"
+        t += s_pad == 2 ? ""
                         : "<p>For a DualSense, DualSense Edge or DualShock 4. None is connected right now.</p>";
     if (it.get && it.get(it.arg) == DISPLAY_EXCLUSIVE && it.label == "Display mode" && gpu_exclusive_refused())
         t += "<p class=\"restart\">Windows wouldn't give the game this monitor to itself, so it is running borderless.</p>";
@@ -1449,8 +1470,8 @@ void poll_pad()
         else
             ask_open(THEN_QUIT);
     }
-    if (sony != s_held || kind != s_pad) {
-        s_held = sony;
+    s_held = sony;
+    if (kind != s_pad) {
         s_pad = kind;
         s_refresh = true;
     }
@@ -1461,7 +1482,7 @@ void poll_pad()
     if (!s_open && !s_ask) {
         held_dir = DO_NONE;
         if (s_paused) {
-            const bool start = kind == 2 ? sony_does(sony, "Options") : (b & XINPUT_GAMEPAD_START) != 0;
+            const bool start = (b & XINPUT_GAMEPAD_START) || (kind == 2 && sony_does(sony, "Options"));
             if (s_pause_held)
                 s_pause_held = start;
             else if ((start && !had_start) || (down & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))

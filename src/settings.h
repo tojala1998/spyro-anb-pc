@@ -85,6 +85,7 @@ typedef struct {
     int weaker_enemies;     /* the tough ones have less health and armour */
     int light_bar;          /* a PlayStation controller's shows the breath in use */
     int invert_camera_y;    /* pushing the right stick up looks the other way */
+    int invert_camera_x;    /* the game's own option for left and right; -1: never set, as the save has it */
     int skip_cutscenes;     /* Start ends any cutscene */
     int extra_checkpoints;  /* more autosaves, and more places to come back to after dying */
     int skip_intros;        /* straight to the title screen, no logo movies */

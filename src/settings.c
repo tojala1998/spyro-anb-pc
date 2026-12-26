@@ -23,6 +23,7 @@ SpyroSettings g_settings = {
     .frame_rate     = FRAME_RATE_MONITOR,
     .vsync          = VSYNC_ON,
     .texture_filter = 16,
+    .invert_camera_x = -1,
     .antialiasing   = 1,
     .sharp_scaling  = 1,
     .glow           = 0,
@@ -212,16 +213,19 @@ static const char DEFAULT_FILE[] =
     "; Choose PlayStation for a PS2 controller on an adapter, which can't be told apart.\r\n"
     "ButtonPrompts = Auto\r\n"
     "\r\n"
-    "; 1 = the right stick's up and down move the camera the other way around. Left\r\n"
-    "; and right are in the game's own options.\r\n"
+    "; 1 = the right stick's up and down move the camera the other way around.\r\n"
     "InvertCameraY = 0\r\n"
+    "; The same for left and right: 0 or 1. This is the option in the game's own\r\n"
+    "; menu, kept here because a save brings back the one it was made with. Empty\r\n"
+    "; leaves it to the save until you change it.\r\n"
+    "InvertCameraX =\r\n"
     "; 1 = the light bar of a PlayStation controller shows the breath in use, and\r\n"
     "; blinks red when Spyro is nearly out of health.\r\n"
     "LightBar = 1\r\n"
     "\r\n"
     "[Game]\r\n"
-    "; 1 = holding Cross (A on an Xbox controller, Space on the keyboard) for three\r\n"
-    "; seconds skips any cutscene. 0 = only the ones the game itself lets you skip, its own way.\r\n"
+    "; 1 = holding Cross (A on an Xbox controller, Space on the keyboard) for a\r\n"
+    "; second skips any cutscene. 0 = only the ones the game itself lets you skip, its own way.\r\n"
     "SkipCutscenes = 1\r\n"
     "; 1 = more autosaves in every level on foot, and more places to come back to after\r\n"
     "; dying: where a fight was won or a puzzle solved. 0 = only the game's own.\r\n"
@@ -318,10 +322,13 @@ static const char DEFAULT_PAD[] =
     "; Delete this file to get the defaults back. Changes apply about two seconds\r\n"
     "; after you save, even while the game is running.\r\n"
     ";\r\n"
-    "; Each line is a button on the controller = the button the game should see.\r\n"
-    "; Several, separated by commas, press together. None turns a button off.\r\n"
-    "; The game can see: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3,\r\n"
-    "; Up, Down, Left, Right, Options, Create.\r\n"
+    "; Each line is a button on the controller = the button whose job it does while\r\n"
+    "; you play. Several, separated by commas, press together. None turns it off. In\r\n"
+    "; menus and cutscenes every button stays itself. F1, Buttons sets these too.\r\n"
+    "; The jobs: Cross jumps and glides, Circle attacks, Square breathes, Triangle is\r\n"
+    "; the long-range breath, L1 Fury, R2 charges and speeds up, L2 strafes and slows\r\n"
+    "; down, Up, Right, Down and Left choose fire, electricity, ice and earth, and\r\n"
+    "; Options pauses. The game has no use for R1, L3, R3 and Create.\r\n"
     "\r\n"
     "[DualSense Edge]\r\n"
     "; The buttons on the back. As set, you can jump and attack without taking\r\n"
@@ -334,9 +341,9 @@ static const char DEFAULT_PAD[] =
     "FnRight = None\r\n"
     "\r\n"
     "[Buttons]\r\n"
-    "; Jump, glide; confirm in menus.\r\n"
+    "; Jump, glide.\r\n"
     "Cross = Cross\r\n"
-    "; Melee attack; back in menus.\r\n"
+    "; Melee attack.\r\n"
     "Circle = Circle\r\n"
     "; Breath (hold).\r\n"
     "Square = Square\r\n"
@@ -344,6 +351,7 @@ static const char DEFAULT_PAD[] =
     "Triangle = Triangle\r\n"
     "; Fury.\r\n"
     "L1 = L1\r\n"
+    "; Nothing.\r\n"
     "R1 = R1\r\n"
     "; Strafe, slow down.\r\n"
     "L2 = L2\r\n"
@@ -351,7 +359,7 @@ static const char DEFAULT_PAD[] =
     "R2 = R2\r\n"
     "L3 = L3\r\n"
     "R3 = R3\r\n"
-    "; Move in menus; select a breath element.\r\n"
+    "; Choose a breath: fire, electricity, ice, earth.\r\n"
     "Up = Up\r\n"
     "Right = Right\r\n"
     "Down = Down\r\n"
@@ -541,6 +549,8 @@ static void apply(const char *k, const char *v)
         g_settings.weaker_enemies = n != 0;
     else if (!_stricmp(k, "InvertCameraY"))
         g_settings.invert_camera_y = n != 0;
+    else if (!_stricmp(k, "InvertCameraX"))
+        g_settings.invert_camera_x = *v ? n != 0 : -1;
     else if (!_stricmp(k, "ExtraCheckpoints"))
         g_settings.extra_checkpoints = n != 0;
     else if (!_stricmp(k, "SkipIntros"))

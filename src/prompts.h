@@ -31,8 +31,8 @@ int prompts_style(int setting);
 #define PROMPTS_KEYBOARD (-1)
 int prompts_showing(void);
 
-/* 0 while the controller's buttons do what they always did, else a number that
- * is another one after each change to them. */
+/* 0 while the controller's buttons do what they always did, as they do in menus,
+ * else a number that is another one after each change to them. */
 long prompts_remapped(void);
 
 /* The button that pauses, in words: "Options", "Esc". 0 when nothing is set to it. */

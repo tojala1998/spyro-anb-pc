@@ -52,6 +52,9 @@ void game_grow_update(void);
 
 /* A scene has the camera. On the game's thread only. */
 int game_in_scene(void);
+/* The player is playing: in a level, with no menu of the game's and no scene. On
+ * the game's thread only. */
+int game_in_play(void);
 /* Any cutscene is on, a movie too, whoever has the camera. */
 int game_scene_on(void);
 
@@ -70,6 +73,12 @@ void game_script(const char *line);
  * him back to that place. 0 when it can't be done now. */
 int game_checkpoint_here(void);
 int game_go_to_checkpoint(void);
+
+/* The game's own option that swaps left and right for the camera, which the port
+ * keeps in spyro.ini: see game_link.c. Watch once a frame, on the game's thread. */
+void game_options_watch(void);
+int game_camera_x_inverted(void);
+void game_camera_x_invert(int on);
 
 /* The camera following the right stick. */
 #define GAME_CAMERA_ADJUST   0x00036A60u    /* GameCamera2::PlayerAdjustUpdate */

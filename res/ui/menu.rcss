@@ -105,8 +105,6 @@ row.sel {
     margin-bottom: 2dp;
     font-size: 17dp;
 }
-/* a controller button being pressed right now */
-row.held { background-color: #2f9e6e90; }
 
 row name { display: block; }
 row note {

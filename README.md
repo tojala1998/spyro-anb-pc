@@ -31,8 +31,9 @@ The first time it starts, the game asks where your copy of the game is. Windows
 - Keyboard and mouse, any XInput controller, or a DualSense / DualShock 4
   (USB or Bluetooth, read directly, no extra software). Keys can be changed in
   `mkb.ini`.
-- PlayStation controllers can be remapped in `controller.ini`, including the
-  DualSense Edge's back and Fn buttons. Changes apply while the game runs.
+- PlayStation controllers can be remapped in the F1 menu or `controller.ini`,
+  including the DualSense Edge's back and Fn buttons: pick what each button does
+  while you play. Menus keep the buttons as they are.
 - On-screen button prompts follow the device you used last, with Xbox,
   PlayStation or Nintendo Switch glyphs for controllers (picked automatically
   for Sony and Nintendo pads, or set under Button prompts).
@@ -60,10 +61,10 @@ The first time it starts, the game asks where your copy of the game is. Windows
   game. The **PS button** opens the same question from anywhere, unless you gave
   it something else to do. Loading starts you at the last place the game
   autosaved, as it always has.
-- **Hold Cross (A, or Space) for three seconds to skip any cutscene.** A ring in the
+- **Hold Cross (A, or Space) for a second to skip any cutscene.** A ring in the
   corner fills up while you do. **Start pauses any cutscene**, movies too.
 - **Remapped buttons show in the game's prompts**: give a PlayStation controller's
-  button another job, and the prompt for that job shows that button.
+  button another job, and the prompt for that job shows that button. Menus always show and use the original ones.
 - **More checkpoints** in every level on foot: a dozen more autosaves, and dying
   brings you back to the last big fight you won or puzzle you solved.
 - **Shorter loading:** a level loads in less than half the time.
@@ -95,7 +96,8 @@ The first time it starts, the game asks where your copy of the game is. Windows
   touching your save, god mode, endless magic and fury, game speed, every move
   unlocked, and a checkpoint wherever you stand.
 - The pause menu no longer offers "Enable Autosave" once autosave is on.
-- The right stick's up and down can be inverted for the camera.
+- The right stick's up and down can be inverted for the camera, and left and right
+  stay as you set them. The original goes back to what your save has.
 - The performance overlay goes from an fps counter through frame times and a
   graph to a full view with processor, graphics card and memory use.
 - The game starts in borderless fullscreen, on the monitor it was on when you closed it.

@@ -89,7 +89,7 @@ int game_save_poll(void)
  * still be loading. A button held for long enough before then counts once they
  * are up. */
 #define SKIP_FROM       3.0f
-#define SKIP_HOLD_MS    3000u
+#define SKIP_HOLD_MS    1000u
 
 typedef struct { int holding; DWORD held, at; float last; } Skip;
 
@@ -219,6 +219,69 @@ void game_camera_adjust(void)
         MEM16(pad + PAD_RIGHT_Y) = (uint16_t)(y == -32768 ? 32767 : -y);
     sub_00036A60();
     MEM16(pad + PAD_RIGHT_Y) = (uint16_t)y;
+}
+
+/* The game keeps its options in the save. Starting puts them back to what they
+ * were made with, and loading a save to what they were when it was written, so a
+ * change made since the last save was lost. Left and right for the camera is the
+ * one players notice: it is kept in spyro.ini as well, and goes into the game when
+ * it starts and into every save as it is loaded. */
+#define PLAYER          0x003B5FA0u     /* what a save holds, as it is in memory */
+#define PLAYER_INVERT_X 0x54u           /* a byte of it: cam_invertx */
+
+void gen_0014B010(void);
+void gen_0014B1B0(void);
+
+static int s_options_ready, s_invert_x;
+
+int game_camera_x_inverted(void)
+{
+    return s_options_ready ? MEM8(PLAYER + PLAYER_INVERT_X) != 0 : g_settings.invert_camera_x > 0;
+}
+
+static void keep_invert_x(int on)
+{
+    s_invert_x = on;
+    if (g_settings.invert_camera_x != on) {
+        g_settings.invert_camera_x = on;
+        settings_set_int("InvertCameraX", on);
+    }
+}
+
+void game_camera_x_invert(int on)
+{
+    keep_invert_x(on);
+    if (s_options_ready)
+        MEM8(PLAYER + PLAYER_INVERT_X) = (uint8_t)on;
+}
+
+/* Changed in the game's own menu. While ours is up the game stands still. */
+void game_options_watch(void)
+{
+    if (s_options_ready && !menu_up() && game_camera_x_inverted() != s_invert_x)
+        keep_invert_x(game_camera_x_inverted());
+}
+
+/* The game starts: the options as they are made. */
+void sub_0014B010(void)
+{
+    gen_0014B010();
+    if (g_settings.invert_camera_x >= 0)
+        MEM8(PLAYER + PLAYER_INVERT_X) = (uint8_t)g_settings.invert_camera_x;
+    s_options_ready = 1;
+    s_invert_x = game_camera_x_inverted();
+}
+
+/* Load(save): the argument is copied over what is in memory. */
+void sub_0014B1B0(void)
+{
+    const uint32_t save = MEM32(g_esp + 4);
+
+    game_options_watch();
+    if (save && g_settings.invert_camera_x >= 0)
+        MEM8(save + PLAYER_INVERT_X) = (uint8_t)g_settings.invert_camera_x;
+    gen_0014B1B0();
+    s_invert_x = game_camera_x_inverted();
 }
 
 /* ---- more autosaves, and more places to come back to ----------------------
@@ -473,6 +536,12 @@ int game_scene_on(void)
     /* Kind 1 plays behind the game: only the camera tells whether it is a scene.
      * The others go from 0, idle, through loading and playing to the end. */
     return game_in_scene() || (scenes && MEM32(scenes + 0x74) != 1 && (int32_t)MEM32(scenes + 0x24) > 0);
+}
+
+int game_in_play(void)
+{
+    const uint32_t state = word(GAME_STATE);
+    return state && MEM32(state) == IN_GAME && !MEM8(PAUSED) && !game_scene_on();
 }
 
 /* A frame of the game in a level. This is where Start opens the pause menu. In

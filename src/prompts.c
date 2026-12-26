@@ -543,6 +543,8 @@ long prompts_remapped(void)
 
     if (!xbox_InputPadSony() && !getenv("RECOMP_PROMPTS"))
         return 0;                               /* only those can be */
+    if (sony_map_is_plain())
+        return 0;                               /* in a menu they are themselves */
     if (version != seen) {
         seen = version;
         changed = 0;
@@ -655,14 +657,8 @@ int prompts_pause_button(char *text, size_t size)
 
     if (style == PROMPTS_KEYBOARD)
         b = mkb_binding_label(MKB_START);
-    else if (xbox_InputPadSony()) {
-        b = button_for("Options");
-        if (b && (!strcmp(b, "BackLeft") || !strcmp(b, "BackRight")))
-            b = b[4] == 'L' ? "Left back button" : "Right back button";
-        else if (b && (!strcmp(b, "FnLeft") || !strcmp(b, "FnRight")))
-            b = b[2] == 'L' ? "Left Fn" : "Right Fn";
-    } else
-        b = style == PROMPTS_PLAYSTATION ? "Options" : style == PROMPTS_SWITCH ? "+" : "Menu (Start)";
+    else
+        b = style == PROMPTS_PLAYSTATION || xbox_InputPadSony() ? "Options" : style == PROMPTS_SWITCH ? "+" : "Menu (Start)";
     snprintf(text, size, "%s", b ? b : "");
     return b != NULL;
 }

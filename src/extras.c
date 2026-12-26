@@ -33,6 +33,7 @@ void sub_0022D810(void);
 /* The runtime's (xboxrecomp). */
 void xa2_set_volume(float volume);
 void sony_light(LONG rgb);
+void sony_map_plain(int on);
 void xbox_InputPress(WORD buttons, DWORD ms);
 DWORD xbox_InputSetState(DWORD port, const XINPUT_VIBRATION *vibration);
 void mcpx_apu_hold(int hold);
@@ -177,6 +178,8 @@ int extras_hold(void)
     const int hold = !menu_up() || dev_busy() ? HOLD_NONE : MEM32(SAVE_STATE) ? HOLD_SAVING : HOLD_ALL;
     DWORD i;
 
+    game_options_watch();
+    sony_map_plain(menu_up() || !game_in_play());       /* a remapped button is for playing */
     if ((hold != HOLD_NONE) != was) {
         was = hold != HOLD_NONE;
         mcpx_apu_hold(was);

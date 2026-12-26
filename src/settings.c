@@ -23,7 +23,9 @@ SpyroSettings g_settings = {
     .frame_rate     = FRAME_RATE_MONITOR,
     .vsync          = VSYNC_ON,
     .texture_filter = 16,
-    .invert_camera_x = -1,
+    .sound_volume   = -1,
+    .music_volume   = -1,
+    .subtitles      = -1,
     .antialiasing   = 1,
     .sharp_scaling  = 1,
     .glow           = 0,
@@ -213,17 +215,20 @@ static const char DEFAULT_FILE[] =
     "; Choose PlayStation for a PS2 controller on an adapter, which can't be told apart.\r\n"
     "ButtonPrompts = Auto\r\n"
     "\r\n"
-    "; 1 = the right stick's up and down move the camera the other way around.\r\n"
+    "; 1 = the right stick's up and down move the camera the other way around. This,\r\n"
+    "; mkb.ini's mouse settings and controller.ini belong to the save played last:\r\n"
+    "; loading another one brings its own back.\r\n"
     "InvertCameraY = 0\r\n"
-    "; The same for left and right: 0 or 1. This is the option in the game's own\r\n"
-    "; menu, kept here because a save brings back the one it was made with. Empty\r\n"
-    "; leaves it to the save until you change it.\r\n"
-    "InvertCameraX =\r\n"
     "; 1 = the light bar of a PlayStation controller shows the breath in use, and\r\n"
     "; blinks red when Spyro is nearly out of health.\r\n"
     "LightBar = 1\r\n"
     "\r\n"
     "[Game]\r\n"
+    "; The options of the game's own menu, for every save alike: 0 to 100, and 0 or 1.\r\n"
+    "; Empty leaves them to the save until one is loaded.\r\n"
+    "SoundVolume =\r\n"
+    "MusicVolume =\r\n"
+    "Subtitles =\r\n"
     "; 1 = holding Cross (A on an Xbox controller, Space on the keyboard) for a\r\n"
     "; second skips any cutscene. 0 = only the ones the game itself lets you skip, its own way.\r\n"
     "SkipCutscenes = 1\r\n"
@@ -321,6 +326,7 @@ static const char DEFAULT_PAD[] =
     "; For a DualSense, DualSense Edge or DualShock 4 over USB or Bluetooth.\r\n"
     "; Delete this file to get the defaults back. Changes apply about two seconds\r\n"
     "; after you save, even while the game is running.\r\n"
+    "; This is the layout of the save played last: loading another brings its own.\r\n"
     ";\r\n"
     "; Each line is a button on the controller = the button whose job it does while\r\n"
     "; you play. Several, separated by commas, press together. None turns it off. In\r\n"
@@ -549,8 +555,12 @@ static void apply(const char *k, const char *v)
         g_settings.weaker_enemies = n != 0;
     else if (!_stricmp(k, "InvertCameraY"))
         g_settings.invert_camera_y = n != 0;
-    else if (!_stricmp(k, "InvertCameraX"))
-        g_settings.invert_camera_x = *v ? n != 0 : -1;
+    else if (!_stricmp(k, "SoundVolume"))
+        g_settings.sound_volume = *v ? n : -1;
+    else if (!_stricmp(k, "MusicVolume"))
+        g_settings.music_volume = *v ? n : -1;
+    else if (!_stricmp(k, "Subtitles"))
+        g_settings.subtitles = *v ? n != 0 : -1;
     else if (!_stricmp(k, "ExtraCheckpoints"))
         g_settings.extra_checkpoints = n != 0;
     else if (!_stricmp(k, "SkipIntros"))

@@ -96,8 +96,13 @@ The first time it starts, the game asks where your copy of the game is. Windows
   touching your save, god mode, endless magic and fury, game speed, every move
   unlocked, and a checkpoint wherever you stand.
 - The pause menu no longer offers "Enable Autosave" once autosave is on.
-- The right stick's up and down can be inverted for the camera, and left and right
-  stay as you set them. The original goes back to what your save has.
+- **Each save has its own camera and controls**: inverting the camera or flight,
+  vibration, slow motion, the mouse camera and what every PlayStation button does.
+  They are kept the moment you change them, where the original forgot whatever you
+  changed since its last autosave, and can be changed once a save is loaded. A new
+  game starts with those of the last one you played. Sound volumes and subtitles
+  are the same for every save.
+- The right stick's up and down can be inverted for the camera too.
 - The performance overlay goes from an fps counter through frame times and a
   graph to a full view with processor, graphics card and memory use.
 - The game starts in borderless fullscreen, on the monitor it was on when you closed it.
@@ -177,6 +182,7 @@ license ([LICENSE-MIT](LICENSE-MIT)). Those files say so at the top:
 - ambient occlusion, glow, sharpening and scaling: `src/gpu_post.c`, `src/gpu_post.h`
 - screenshots: `src/shot.c`, `src/shot.h`
 - backups of the saves: `src/backup.c`, `src/backup.h`
+- the settings each save has: `src/save_settings.c`, `src/save_settings.h`
 - the Developer tab and the pause menu: `src/dev.c`, `src/dev.h`
 
 `src/setup.c`, `src/import.c` and `src/dubs.c` come from the original port's

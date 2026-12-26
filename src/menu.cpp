@@ -37,6 +37,7 @@
 #include "menu.h"
 #include "perf.h"
 #include "prompts.h"
+#include "save_settings.h"
 extern "C" {
 #include "hid_sony.h"
 #include "mkb_input.h"
@@ -268,6 +269,31 @@ void invert_mouse()
     mkb_set_option("invert_y", (s_invert != 0) != (g_settings.invert_camera_y != 0) ? "1" : "0");
 }
 
+}
+
+void menu_mouse_get(int *speed, int *invert)
+{
+    *speed = (int)(s_speed * 10.0 + 0.5);
+    *invert = s_invert != 0;
+}
+
+void menu_mouse_set(int speed, int invert)
+{
+    if (speed != (int)(s_speed * 10.0 + 0.5)) {
+        char t[16];
+        s_speed = speed / 10.0;
+        snprintf(t, sizeof t, "%.1f", s_speed);
+        settings_set_mkb("sens", t);
+        mkb_set_option("sens", t);
+    }
+    if (invert != (s_invert != 0)) {
+        s_invert = invert != 0;
+        settings_set_mkb("invert_y", s_invert ? "1" : "0");
+    }
+    invert_mouse();
+}
+
+namespace {
 void save_now();
 void ask_open(int then);
 
@@ -312,6 +338,8 @@ void add_items()
     auto flag = [](int tab, const char *label, const char *help, When when, int (*get)(int), void (*set)(int, int)) {
         s_items.push_back({ tab, label, help, when, 2, get, set, on_off, 0, PICK });
     };
+    /* The one just added belongs to a save (save_settings.h). */
+    auto of_save = [] { s_items.back().shown = [] { return save_settings_ready() != 0; }; };
 
     NSIZES = 0;
     for (const auto &size : ALL_SIZES) {
@@ -529,11 +557,13 @@ void add_items()
          "Turns around what up and down on the right stick do to the camera, but not the mouse.", LIVE,
          [](int) { return g_settings.invert_camera_y; },
          [](int, int v) { save_flag(&g_settings.invert_camera_y, "InvertCameraY", v); invert_mouse(); });
+    of_save();
     flag(TAB_CONTROLS, "Invert camera left and right",
          "Turns around what left and right on the right stick and the mouse do to the camera. The same as Camera Left/Right in the game's own "
-         "options, and remembered whichever save you load.", LIVE,
-         [](int) { return game_camera_x_inverted(); },
-         [](int, int v) { game_camera_x_invert(v); });
+         "options.", LIVE,
+         [](int) { return save_camera_x_inverted(); },
+         [](int, int v) { save_camera_x_invert(v); });
+    of_save();
     flag(TAB_CONTROLS, "Keyboard and mouse",
          "Plays as player 1 with the keyboard and mouse. While this is on the game holds the mouse; F9 lets it go.", LIVE,
          [](int) { return g_settings.keyboard_mouse; },
@@ -548,6 +578,7 @@ void add_items()
             mkb_set_option("sens", t);
         },
         [](int, int v) { return CreateString("%.1f", (v + 1) / 10.0); }, 0, SLIDER });
+    of_save();
     flag(TAB_CONTROLS, "Invert mouse camera", "Swaps up and down for the mouse.", LIVE,
          [](int) { return s_invert; },
          [](int, int v) {
@@ -555,6 +586,7 @@ void add_items()
              settings_set_mkb("invert_y", v ? "1" : "0");
              invert_mouse();
          });
+    of_save();
 
     flag(TAB_CONTROLS, "Controller light bar",
          "A PlayStation controller's light shows the breath Spyro is using, and blinks red when he is nearly out of health.", LIVE,
@@ -750,11 +782,17 @@ void select_row(int row)
     s_refresh = true;
 }
 
+/* The buttons belong to a save: there are none to set before one is loaded. */
+bool tab_shown(int tab) { return tab != TAB_BUTTONS || save_settings_ready(); }
+
 void select_tab(int tab)
 {
     s_drop = -1;
     s_now = s_now == NOW_SAVING ? s_now : NOW_NONE;
-    s_tab = (tab % TAB_COUNT + TAB_COUNT) % TAB_COUNT;
+    tab = (tab % TAB_COUNT + TAB_COUNT) % TAB_COUNT;
+    if (!tab_shown(tab))            /* on past it, the way it was coming from */
+        tab += tab == s_tab + 1 ? 1 : -1;
+    s_tab = tab;
     s_rebuild = true;
 }
 
@@ -1239,8 +1277,11 @@ void rebuild()
     list->SetInnerRML(t);
     list->SetClass("tight", s_tab == TAB_BUTTONS);
     list->SetScrollTop(0);
-    for (int i = 0; i < TAB_COUNT; i++)
-        s_doc->GetElementById(CreateString("t%d", i))->SetClass("on", i == s_tab);
+    for (int i = 0; i < TAB_COUNT; i++) {
+        Rml::Element *e = s_doc->GetElementById(CreateString("t%d", i));
+        e->SetClass("on", i == s_tab);
+        e->SetProperty("display", tab_shown(i) ? "block" : "none");
+    }
 }
 
 /* The open dropdown, hung from its row where there is room for it. */
@@ -1324,6 +1365,8 @@ void refresh()
     }
 
     t = "<h1>" + it.label + "</h1><p>" + it.help + "</p>";
+    if (s_tab == TAB_CONTROLS && !save_settings_ready())
+        t += "<p class=\"quiet\">The camera's settings and the buttons belong to each save. They are here once you load or start a game.</p>";
     if (s_tab == TAB_BUTTONS)
         t += s_pad == 2 ? ""
                         : "<p>For a DualSense, DualSense Edge or DualShock 4. None is connected right now.</p>";
@@ -1385,6 +1428,8 @@ void open_menu(bool open)
         open = false;
     s_open = open;
     s_rebuild = open;
+    if (!tab_shown(s_tab))
+        s_tab = TAB_CONTROLS;
     s_drop = -1;
     s_now = s_now == NOW_SAVING ? s_now : NOW_NONE;
     input();

@@ -24,6 +24,7 @@
 
 #include "fights.h"
 #include "game_link.h"
+#include "save_settings.h"
 
 /* ── ICALL trace ring buffer ───────────────────────────────── */
 
@@ -110,6 +111,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return game_hud_draw;
     if (xbox_va == GAME_PAUSE_SHOWN)
         return game_pause_shown;
+    if (xbox_va == GAME_OPTIONS_SHOWN)
+        return game_options_shown;
     if (xbox_va == GAME_CAMERA_ADJUST)
         return game_camera_adjust;
     if (xbox_va == GAME_SPAWNER_LOAD)

@@ -221,69 +221,6 @@ void game_camera_adjust(void)
     MEM16(pad + PAD_RIGHT_Y) = (uint16_t)y;
 }
 
-/* The game keeps its options in the save. Starting puts them back to what they
- * were made with, and loading a save to what they were when it was written, so a
- * change made since the last save was lost. Left and right for the camera is the
- * one players notice: it is kept in spyro.ini as well, and goes into the game when
- * it starts and into every save as it is loaded. */
-#define PLAYER          0x003B5FA0u     /* what a save holds, as it is in memory */
-#define PLAYER_INVERT_X 0x54u           /* a byte of it: cam_invertx */
-
-void gen_0014B010(void);
-void gen_0014B1B0(void);
-
-static int s_options_ready, s_invert_x;
-
-int game_camera_x_inverted(void)
-{
-    return s_options_ready ? MEM8(PLAYER + PLAYER_INVERT_X) != 0 : g_settings.invert_camera_x > 0;
-}
-
-static void keep_invert_x(int on)
-{
-    s_invert_x = on;
-    if (g_settings.invert_camera_x != on) {
-        g_settings.invert_camera_x = on;
-        settings_set_int("InvertCameraX", on);
-    }
-}
-
-void game_camera_x_invert(int on)
-{
-    keep_invert_x(on);
-    if (s_options_ready)
-        MEM8(PLAYER + PLAYER_INVERT_X) = (uint8_t)on;
-}
-
-/* Changed in the game's own menu. While ours is up the game stands still. */
-void game_options_watch(void)
-{
-    if (s_options_ready && !menu_up() && game_camera_x_inverted() != s_invert_x)
-        keep_invert_x(game_camera_x_inverted());
-}
-
-/* The game starts: the options as they are made. */
-void sub_0014B010(void)
-{
-    gen_0014B010();
-    if (g_settings.invert_camera_x >= 0)
-        MEM8(PLAYER + PLAYER_INVERT_X) = (uint8_t)g_settings.invert_camera_x;
-    s_options_ready = 1;
-    s_invert_x = game_camera_x_inverted();
-}
-
-/* Load(save): the argument is copied over what is in memory. */
-void sub_0014B1B0(void)
-{
-    const uint32_t save = MEM32(g_esp + 4);
-
-    game_options_watch();
-    if (save && g_settings.invert_camera_x >= 0)
-        MEM8(save + PLAYER_INVERT_X) = (uint8_t)g_settings.invert_camera_x;
-    gen_0014B1B0();
-    s_invert_x = game_camera_x_inverted();
-}
-
 /* ---- more autosaves, and more places to come back to ----------------------
  * The levels are run by lines of script, each a few commands in a row, and
  * "send <message> <object>..." is how one makes something happen. Every section

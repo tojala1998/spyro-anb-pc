@@ -106,6 +106,7 @@ set(GAME_SOURCES
     src/framerate.c
     src/extras.c
     src/fights.c
+    src/save_settings.c
     src/backup.c
     src/shot.c
     src/dev.c
@@ -130,7 +131,7 @@ set(GAME_SOURCES
 #   src/recomp/recomp_dispatch.h     - binary search dispatch table
 #   src/recomp/recomp_types.h        - register model, ICALL macros, MEM helpers
 
-# Generated functions that src/framerate.c, src/fights.c, src/extras.c and src/game_link.c stand in for. If one moves to
+# Generated functions that src/framerate.c, src/fights.c, src/extras.c, src/save_settings.c and src/game_link.c stand in for. If one moves to
 # another file the link fails, and this has to follow it.
 set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
 set_source_files_properties(${GEN}/recomp_0006.c PROPERTIES COMPILE_DEFINITIONS sub_00026030=gen_00026030)

@@ -74,12 +74,6 @@ void game_script(const char *line);
 int game_checkpoint_here(void);
 int game_go_to_checkpoint(void);
 
-/* The game's own option that swaps left and right for the camera, which the port
- * keeps in spyro.ini: see game_link.c. Watch once a frame, on the game's thread. */
-void game_options_watch(void);
-int game_camera_x_inverted(void);
-void game_camera_x_invert(int on);
-
 /* The camera following the right stick. */
 #define GAME_CAMERA_ADJUST   0x00036A60u    /* GameCamera2::PlayerAdjustUpdate */
 void game_camera_adjust(void);

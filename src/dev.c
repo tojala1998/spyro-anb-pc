@@ -19,6 +19,8 @@
 
 #define PROGRESS        0x003B5FA0u     /* all that a save holds */
 #define PROGRESS_SIZE   0x1B0u
+#define OPTIONS         0x40u           /* in it, the game's options */
+#define OPTIONS_SIZE    0x20u
 #define SAVED_NAME      0x003B6130u     /* in it: the section to start from */
 #define STATS           0x003B6010u     /* and health, magic, attacks and moves */
 #define STORY           0x003B610Au     /* and 32 flags */
@@ -161,6 +163,7 @@ static void go_back(void)
         s_said = "You are in your own game already.";
         return;
     }
+    memcpy(s_progress + OPTIONS, XBOX_PTR(PROGRESS + OPTIONS), OPTIONS_SIZE);   /* what was changed there stays */
     memcpy(XBOX_PTR(PROGRESS), s_progress, PROGRESS_SIZE);
     strncpy(name, (const char *)XBOX_PTR(SAVED_NAME), sizeof name - 1);
     name[sizeof name - 1] = 0;

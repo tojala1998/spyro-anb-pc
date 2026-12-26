@@ -130,6 +130,8 @@ They are kept in spyro.ini beside the game, which you can also edit by hand:
   When you switch away        keep playing, go quiet, or pause
   Invert camera up and down   for the right stick
   Invert camera left and right  the same as in the game's own options
+                              The camera, the buttons and the mouse's settings
+                              belong to each save: load one to change them
   Controller light bar        the colour of Spyro's breath, on a PlayStation
                               controller
   Skip intro movies           straight to the title screen
@@ -147,6 +149,8 @@ Saves
 
 Saves are kept in %LOCALAPPDATA%\xboxrecomp (F1, Save & Quit, Open saves
 folder). Uninstalling leaves them alone.
+
+The camera and controls of each save are in SaveSettings.ini in there.
 
 When the game starts, it copies them to the Backups folder in there if they have
 changed since the last copy, and keeps the ten newest copies. To go back to one,

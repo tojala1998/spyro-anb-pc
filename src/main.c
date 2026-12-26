@@ -685,6 +685,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         /* GetDisplayFieldStatus reads the vblank count at device + 0x1DE8; XMV paces its frames by it. */
         extern int xbox_Nv2aFrameCounter(uint32_t device_ptr_va, uint32_t counter_off);
         xbox_Nv2aFrameCounter(0x00307408u, 0x1DE8u);
+        /* The game's DirectSound: its clock stands still with the game (extras.c). */
+        extern void xbox_SystemTimeHoldFor(uint32_t lo, uint32_t hi);
+        xbox_SystemTimeHoldFor(0x00315DC0u, 0x00334444u);
     }
 
     /* Step 6: Initialize stack */

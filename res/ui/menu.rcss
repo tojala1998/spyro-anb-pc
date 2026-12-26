@@ -291,6 +291,44 @@ graph { display: block; width: 270dp; height: 70dp; background-color: #ffffff14;
     background-color: #0a0614b0;
 }
 
+/* ---- hold to skip ---- */
+#skip {
+    position: absolute;
+    right: 44dp;
+    bottom: 40dp;
+    display: flex;
+    align-items: center;
+}
+#skip span {
+    display: block;
+    margin-right: 12dp;
+    font-size: 24dp;
+    font-weight: bold;
+    color: #ffffff;
+    font-effect: glow(2dp #0a0614c0);
+}
+hold { display: block; width: 60dp; height: 60dp; }
+
+/* ---- a cutscene, paused ---- */
+#paused {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    text-align: center;
+    background-color: #0a061499;
+}
+#paused h1 {
+    display: block;
+    margin-top: 300dp;
+    font-family: Cinzel;
+    font-size: 44dp;
+    color: #ffc857;
+}
+#paused p { display: block; margin-top: 14dp; font-size: 20dp; color: #d5c8f2; }
+#paused p b { font-weight: bold; color: #ffffff; }
+
 /* ---- the bottom line ---- */
 #foot {
     display: flex;

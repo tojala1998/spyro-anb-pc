@@ -648,41 +648,47 @@ int prompts_showing(void)
          : prompts_style(g_settings.button_prompts);
 }
 
-int prompts_skip_button(char *text, size_t size)
+int prompts_pause_button(char *text, size_t size)
 {
     const int style = prompts_showing();
     const char *b;
 
+    if (style == PROMPTS_KEYBOARD)
+        b = mkb_binding_label(MKB_START);
+    else if (xbox_InputPadSony()) {
+        b = button_for("Options");
+        if (b && (!strcmp(b, "BackLeft") || !strcmp(b, "BackRight")))
+            b = b[4] == 'L' ? "Left back button" : "Right back button";
+        else if (b && (!strcmp(b, "FnLeft") || !strcmp(b, "FnRight")))
+            b = b[2] == 'L' ? "Left Fn" : "Right Fn";
+    } else
+        b = style == PROMPTS_PLAYSTATION ? "Options" : style == PROMPTS_SWITCH ? "+" : "Menu (Start)";
+    snprintf(text, size, "%s", b ? b : "");
+    return b != NULL;
+}
+
+uint32_t *prompts_skip_glyph(const uint32_t *orig, int size)
+{
+    const int style = prompts_showing();
+    const char *b;
+    Canvas c;
+
+    c.w = c.h = size;
+    c.px = (uint32_t *)calloc((size_t)size * size, 4);
+    if (!c.px)
+        return NULL;
     if (style == PROMPTS_KEYBOARD) {
-        b = mkb_binding_label(MKB_BACK);
-        snprintf(text, size, "%s", b ? b : "");
-        return b != NULL;
+        b = mkb_binding_label(MKB_A);
+        if (b)
+            draw_binding(&c, 0, 0, (float)size, (float)size, b);
+        return c.px;
     }
-    if (xbox_InputPadSony()) {
-        int i, pad = 0;
-        DWORD create = 0;
-        const char *n;
-        b = button_for("Create");
-        if (!b)
-            return 0;
-        for (i = 0; (n = sony_button_name(i)) != NULL; i++) {       /* Create comes first */
-            if (!strcmp(n, "Create"))
-                create = 1u << i;
-            if (!strcmp(n, "Touchpad"))
-                pad = (sony_map_get(i) & create) != 0;
-        }
-        if (!strcmp(b, "Create"))
-            snprintf(text, size, pad ? "Create or the touchpad" : "Create");
-        else if (!strcmp(b, "Touchpad"))
-            snprintf(text, size, "the touchpad");
-        else if (!strcmp(b, "BackLeft") || !strcmp(b, "BackRight"))
-            snprintf(text, size, "the %s back button", b[4] == 'L' ? "left" : "right");
-        else if (!strcmp(b, "FnLeft") || !strcmp(b, "FnRight"))
-            snprintf(text, size, "the %s Fn button", b[2] == 'L' ? "left" : "right");
-        else
-            snprintf(text, size, "%s", b);
-        return 1;
-    }
-    snprintf(text, size, "%s", style == PROMPTS_PLAYSTATION ? "Create (Share)" : style == PROMPTS_SWITCH ? "\xE2\x88\x92" : "View (Back)");
-    return 1;
+    b = prompts_remapped() ? button_for("Cross") : "Cross";
+    if (!b)
+        b = "Cross";
+    if (style == PROMPTS_XBOX && !orig && pad_cell(b) >= 0)
+        draw_face(&c, 0, 0, (float)size, (float)size, FACE_LETTER, "A");
+    else
+        draw_button(&c, 0, 0, (float)size, (float)size, orig, style, b);
+    return c.px;
 }

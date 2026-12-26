@@ -75,20 +75,23 @@ int game_save_poll(void)
     return SAVE_BUSY;
 }
 
-/* ---- skipping cutscenes ------------------------------------------------- */
+/* ---- skipping and pausing cutscenes ------------------------------------- */
 #define PLAYER_INPUT    0x003B376Cu     /* the player's pad: its number, then two "ignore it" bytes */
 #define PADS            0x003CBC68u     /* 0x78 each: this frame's buttons, and at +0x12 the last frame's */
 #define PAD_START       0x10
-#define PAD_BACK        0x20            /* the game has no use for it in a scene */
 #define PAUSED          0x003B37ADu
+#define NO_PAUSE        0x003B37AEu     /* the game won't pause while this is set */
 #define SCENES          0x003B3454u     /* the cutscene system */
-#define SKIP_ANALOG     6               /* the button the game skips with, among the analog ones */
+#define ANALOG_A        0               /* of the buttons that tell how hard they are pressed */
+#define ANALOG_SKIP     6               /* the one the game skips with */
 
 /* The game's own rule: not in the first three seconds, while the scene may
- * still be loading. A press before then counts once they are up. */
+ * still be loading. A button held for long enough before then counts once they
+ * are up. */
 #define SKIP_FROM       3.0f
+#define SKIP_HOLD_MS    3000u
 
-typedef struct { int asked; float last; } Skip;
+typedef struct { int holding; DWORD held, at; float last; } Skip;
 
 static int pressed_now(uint32_t pad, int button)
 {
@@ -96,37 +99,38 @@ static int pressed_now(uint32_t pad, int button)
     return (MEM16(pad) & button) && !(MEM16(pad + 0x12) & button);
 }
 
-/* On the keyboard it is Tab, which Alt+Tab presses too. */
-static int skip_pressed(uint32_t pad)
+/* A, or Cross: 1 while it is down, 2 in the frame it went down. */
+static int skip_button(uint32_t pad)
 {
-    return pressed_now(pad, PAD_BACK) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+    pad = PADS + pad * 0x78;
+    return MEM8(pad + 2 + ANALOG_A) <= 30 ? 0 : MEM8(pad + 0x14 + ANALOG_A) <= 30 ? 2 : 1;
 }
 
-/* Start did this once, so say what does now. */
-static void skip_hint(void)
+/* Once per frame of a scene t seconds in; 1 when it is to be skipped now. Only
+ * a press made in this scene counts, not one from the jump before it. */
+static int skip_now(Skip *s, float t, int button)
 {
-    static char text[2][96];            /* the menu's thread may be reading the last one */
-    static int at;
-    char button[64];
+    const DWORD now = GetTickCount(), passed = now - s->at;
 
-    if (!g_settings.skip_cutscenes || !prompts_skip_button(button, sizeof button))
-        return;
-    at = !at;
-    snprintf(text[at], sizeof text[at], "Press %s to skip", button);
-    menu_note(text[at]);
-}
-
-/* Once per frame of a scene t seconds in; 1 when it is to be skipped now. */
-static int skip_now(Skip *s, float t, int pressed)
-{
+    s->at = now;
     if (t < s->last)
-        s->asked = 0;                   /* another one */
+        s->holding = 0;                 /* another one */
     s->last = t;
-    if (pressed)
-        s->asked = 1;
-    if (!s->asked || !g_settings.skip_cutscenes || t < SKIP_FROM)
+    if (!button || !g_settings.skip_cutscenes)
+        s->holding = 0;
+    else if (button == 2) {
+        s->holding = 1;
+        s->held = 0;
+    } else if (s->holding)
+        s->held += passed < 250 ? passed : 250;     /* the game may have stood still */
+    if (!s->holding)
         return 0;
-    s->asked = 0;
+    if (s->held < SKIP_HOLD_MS || t < SKIP_FROM) {
+        menu_skip(s->held < SKIP_HOLD_MS ? (float)s->held / SKIP_HOLD_MS : 1);
+        return 0;
+    }
+    s->holding = 0;
+    menu_skip(-1);
     return 1;
 }
 
@@ -135,8 +139,8 @@ void sub_00268C40(void);
 void sub_00266970(void);                /* UIEvent::Send */
 
 /* In a level the game lets a button end a cutscene, running every event the
- * rest of it would have, but only where the scene allows it. This makes Back
- * that button for all of them. */
+ * rest of it would have, but only where the scene allows it. This presses that
+ * button for all of them, once A has been held. */
 void game_cutscene_update(void)
 {
     static Skip skip;
@@ -152,43 +156,46 @@ void game_cutscene_update(void)
     } else if ((p = word(self + 0x78)) != 0)
         t = MEMF(p + 0x23C);            /* played by the engine */
 
-    if (!skip_now(&skip, t, in && !MEM8(in + 4) && !MEM8(in + 5) && skip_pressed(pad)) || kind == 1) {
+    if (!skip_now(&skip, t, in && kind != 1 && !MEM8(in + 4) && !MEM8(in + 5) ? skip_button(pad) : 0)) {
         sub_000D27F0();
         return;
     }
     fprintf(stderr, "[game] cutscene skipped at %.1f s (kind %u, the game %s it)\n", t, kind,
             MEM8(self + 0x88) ? "allows" : "does not offer");
     pad = PADS + pad * 0x78;
-    now = MEM8(pad + 2 + SKIP_ANALOG);
-    before = MEM8(pad + 0x14 + SKIP_ANALOG);
+    now = MEM8(pad + 2 + ANALOG_SKIP);
+    before = MEM8(pad + 0x14 + ANALOG_SKIP);
     allowed = MEM8(self + 0x88);
-    MEM8(pad + 2 + SKIP_ANALOG) = 255;  /* pressed, for this one call */
-    MEM8(pad + 0x14 + SKIP_ANALOG) = 0;
+    MEM8(pad + 2 + ANALOG_SKIP) = 255;  /* pressed, for this one call */
+    MEM8(pad + 0x14 + ANALOG_SKIP) = 0;
     MEM8(self + 0x88) = 1;
     sub_000D27F0();
-    MEM8(pad + 2 + SKIP_ANALOG) = now;
-    MEM8(pad + 0x14 + SKIP_ANALOG) = before;
+    MEM8(pad + 2 + ANALOG_SKIP) = now;
+    MEM8(pad + 0x14 + ANALOG_SKIP) = before;
     MEM8(self + 0x88) = allowed;
 }
 
 /* A movie screen has an event for any button and one for the end of the movie.
- * Where nothing listens to the first, Back sends the second. */
+ * Where nothing listens to the first, holding A sends the second, and Start
+ * pauses. */
 void game_movie_update(void)
 {
     static Skip skip;
     const uint32_t self = g_ecx, movie = word(self + 0xE0);
     const float t = word(movie) ? MEMF(movie + 8) : 0;
-    int pressed = 0, start = 0;
+    int button = 0, start = 0, ours, b;
     uint32_t i;
 
     for (i = 0; i < 4; i++) {
-        pressed |= skip_pressed(i);
+        b = skip_button(i);
+        button = b > button ? b : button;
         start |= pressed_now(i, PAD_START);
     }
     sub_00268C40();
-    if (start && word(self + 0xE0) == movie && !MEM32(self + 0xD0) && MEM32(self + 0xC4))
-        skip_hint();
-    if (skip_now(&skip, t, pressed) && word(self + 0xE0) == movie && !MEM32(self + 0xD0) && MEM32(self + 0xC4)) {
+    ours = movie && word(self + 0xE0) == movie && !MEM32(self + 0xD0) && MEM32(self + 0xC4);
+    if (ours && (extras_pause_due() || start))
+        menu_pause();
+    if (skip_now(&skip, t, ours ? button : 0)) {
         fprintf(stderr, "[game] movie skipped at %.1f s\n", t);
         g_ecx = self + 0xC4;
         PUSH32(g_esp, 0x00268FFFu);     /* the return address the game's own call leaves */
@@ -468,20 +475,23 @@ int game_scene_on(void)
     return game_in_scene() || (scenes && MEM32(scenes + 0x74) != 1 && (int32_t)MEM32(scenes + 0x24) > 0);
 }
 
-/* A frame of the game in a level. This is where Start opens the pause menu, so
- * in a scene it isn't let see the button. */
+/* A frame of the game in a level. This is where Start opens the pause menu. In
+ * a scene it would do so in some and nothing in others, so there the whole game
+ * is stopped instead, the way the settings menu does it. The same goes for the
+ * moments around a scene in which the game refuses to pause. */
 void game_level_update(void)
 {
     const uint32_t in = word(PLAYER_INPUT);
+    const int start = in && MEM32(in) < 4 && pressed_now(MEM32(in), PAD_START);
     uint16_t held[4];
     uint32_t i;
 
-    if (MEM8(PAUSED) || !game_scene_on()) {
+    if (MEM8(PAUSED) || (!game_scene_on() && !MEM8(NO_PAUSE))) {
         sub_00029490();
         return;
     }
-    if (in && MEM32(in) < 4 && pressed_now(MEM32(in), PAD_START) && MEM32(word(SCENES) + 0x74) != 1)
-        skip_hint();
+    if (extras_pause_due() || start)
+        menu_pause();
     for (i = 0; i < 4; i++) {
         held[i] = MEM16(PADS + i * 0x78) & PAD_START;
         MEM16(PADS + i * 0x78) &= ~PAD_START;

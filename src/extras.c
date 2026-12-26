@@ -26,6 +26,7 @@
 void sub_00280D00(void);
 void gen_00280DA0(void);
 void gen_00297FE0(void);
+void gen_002E1E91(void);
 void sub_001504F0(void);
 void sub_0022D810(void);
 
@@ -36,6 +37,8 @@ void xbox_InputPress(WORD buttons, DWORD ms);
 DWORD xbox_InputSetState(DWORD port, const XINPUT_VIBRATION *vibration);
 void mcpx_apu_hold(int hold);
 void xbox_FrameCountersHold(int hold);
+void xbox_SystemTimeHold(int hold);
+void xbox_SystemTimeFor(uint32_t caller, PLARGE_INTEGER time);
 
 static int playing(void)
 {
@@ -178,10 +181,41 @@ int extras_hold(void)
         was = hold != HOLD_NONE;
         mcpx_apu_hold(was);
         xbox_FrameCountersHold(was);
+        xbox_SystemTimeHold(was);
         for (i = 0; was && i < XUSER_MAX_COUNT; i++)
             xbox_InputSetState(i, &still);
     }
     return hold;
+}
+
+/* QueryPerformanceCounter(at). A movie sets its pictures against its sound by this
+ * one, and its sound comes from DirectSound, whose clock stands still while the
+ * game is held (main.c). So the movie gets that same clock, at the rate of the
+ * console's counter: left to run on, it put every picture and packet after a pause
+ * out by as long as the pause had been. */
+#define MOVIES_FROM     0x00334460u
+#define MOVIES_TO       0x0035C1E4u
+#define DIRECTSOUND     0x00315DC0u
+
+void sub_002E1E91(void)
+{
+    static LONGLONG start;
+    const uint32_t from = MEM32(g_esp), at = MEM32(g_esp + 4);
+    LARGE_INTEGER now;
+    uint64_t count;
+
+    if (from < MOVIES_FROM || from >= MOVIES_TO) {
+        gen_002E1E91();
+        return;
+    }
+    xbox_SystemTimeFor(DIRECTSOUND, &now);
+    if (!start)
+        start = now.QuadPart - 1;
+    count = (uint64_t)(now.QuadPart - start) * 220 / 3;     /* 100 ns to 733.3 MHz */
+    MEM32(at) = (uint32_t)count;
+    MEM32(at + 4) = (uint32_t)(count >> 32);
+    g_eax = 1;
+    g_esp += 8;
 }
 
 /* ---- in another window --------------------------------------------------- */
@@ -199,14 +233,17 @@ void extras_away(int away)
     extras_apply_away();
 }
 
-/* The pause menu comes up the way it always does, from Start. In a scene that
- * does nothing, so it waits for the scene to end. */
+int extras_pause_due(void)
+{
+    return InterlockedExchange(&s_pause, 0) != 0;
+}
+
+/* The pause menu comes up the way it always does, from Start. A scene asks for
+ * itself (game_link.c). */
 void extras_spyro_update(void)
 {
-    if (s_pause && !game_scene_on()) {
-        InterlockedExchange(&s_pause, 0);
+    if (s_pause && !game_scene_on() && extras_pause_due())
         xbox_InputPress(XINPUT_GAMEPAD_START, 120);
-    }
 }
 
 /* ---- the light bar ------------------------------------------------------- */

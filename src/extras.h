@@ -32,6 +32,13 @@ void extras_apply_away(void);
 /* A few words on the screen for a few seconds (menu.cpp). From any thread;
  * the text has to stay where it is. */
 void menu_note(const char *text);
+/* Stops the game with "Paused" over it, until the player goes on. */
+void menu_pause(void);
+/* Once a frame while the button that skips a cutscene is held: how much of the
+ * time has passed, 0 to 1; -1 when it is skipped. */
+void menu_skip(float part);
+/* Whether the game is to pause because its window was left, once. */
+int extras_pause_due(void);
 
 #ifdef __cplusplus
 }

@@ -18,7 +18,7 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l);
  * window's back buffer. */
 void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int height);
 
-/* The menu or the quit prompt is up. From any thread. */
+/* The menu, the quit prompt or "Paused" is up. From any thread. */
 int menu_up(void);
 
 /* What the menu asks of the renderer (gpu_backend.c). All apply at once. */
@@ -32,6 +32,7 @@ int  gpu_monitor_size(int monitor, int *w, int *h);
 double gpu_refresh_rate(void);          /* of the monitor the window is on */
 double gpu_frame_rate(void);            /* frames per second aimed for; 0 is no limit */
 void gpu_screenshot(void);              /* of the next frame, without the menu */
+const uint32_t *gpu_buttons_sheet(void);    /* the game's button glyphs, NULL until it used them */
 void gpu_quit(void);                    /* closes the game, as its window's X does */
 
 typedef struct {

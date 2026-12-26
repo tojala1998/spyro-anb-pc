@@ -60,8 +60,8 @@ The first time it starts, the game asks where your copy of the game is. Windows
   game. The **PS button** opens the same question from anywhere, unless you gave
   it something else to do. Loading starts you at the last place the game
   autosaved, as it always has.
-- **Create, the touchpad, View or Tab skips any cutscene**, from three seconds in.
-  Start no longer pauses in one.
+- **Hold Cross (A, or Space) for three seconds to skip any cutscene.** A ring in the
+  corner fills up while you do. **Start pauses any cutscene**, movies too.
 - **Remapped buttons show in the game's prompts**: give a PlayStation controller's
   button another job, and the prompt for that job shows that button.
 - **More checkpoints** in every level on foot: a dozen more autosaves, and dying

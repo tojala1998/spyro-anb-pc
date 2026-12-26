@@ -2,7 +2,12 @@
 #ifndef SPYRO_PROMPTS_H
 #define SPYRO_PROMPTS_H
 
+#include <stddef.h>
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* The decoded pixel hash of the game's controller glyph sheet
  * (font_buttons0.tex, 256x128). */
@@ -30,8 +35,16 @@ int prompts_showing(void);
  * is another one after each change to them. */
 long prompts_remapped(void);
 
-/* The button that skips a cutscene, in words: "Create or the touchpad", "Tab".
- * 0 when nothing is set to it. */
-int prompts_skip_button(char *text, size_t size);
+/* The button that pauses, in words: "Options", "Esc". 0 when nothing is set to it. */
+int prompts_pause_button(char *text, size_t size);
+
+/* The button that skips a cutscene (A, or Cross), as the prompts show it: a
+ * square of BGRA for the caller to free. `orig` is the game's own sheet, or NULL
+ * while it hasn't been seen. */
+uint32_t *prompts_skip_glyph(const uint32_t *orig, int size);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

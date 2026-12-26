@@ -1411,6 +1411,11 @@ typedef struct TexEntry {
 static uint32_t *s_buttons_orig;
 static ID3D11ShaderResourceView *s_kb_buttons, *s_style_buttons[PROMPTS_COUNT];
 
+const uint32_t *gpu_buttons_sheet(void)
+{
+    return s_buttons_orig;
+}
+
 static uint64_t hash_words(uint64_t h, const uint8_t *p, size_t n);
 
 static void note_buttons(TexEntry *e, const Nv2aTexture *t, const uint32_t *px)

@@ -27,7 +27,8 @@ reinstalls them, adds the PS2 voices, or resets the settings.
   F10           hide or show the health and magic display
   F11           window or fullscreen (remembered; Alt+Enter too)
   F12           screenshot, into the screenshots folder beside the game
-  Create, View  skip a cutscene, from three seconds in (the touchpad or Tab too)
+  Cross, A      skip a cutscene: hold it for three seconds (Space on the keyboard)
+  Start         pause, in a cutscene too
   PS button     save and quit (it asks first)
   F9            release the mouse (press again to capture it)
   Close window  quit to the desktop (a save in progress is finished first)

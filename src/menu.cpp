@@ -22,7 +22,9 @@
 #include <windows.h>
 
 #include <xinput.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <RmlUi/Core.h>
@@ -34,6 +36,7 @@
 #include "game_link.h"
 #include "menu.h"
 #include "perf.h"
+#include "prompts.h"
 extern "C" {
 #include "hid_sony.h"
 #include "mkb_input.h"
@@ -452,8 +455,8 @@ void add_items()
         [](int, int v) { g_settings.button_prompts = v; settings_set_str("ButtonPrompts", settings_prompts_name(v)); },
         [](int, int v) { return String(settings_prompts_name(v)); }, 0, CHOICE });
     flag(TAB_GAME, "Skip cutscenes",
-         "Create or the touchpad on a PlayStation controller, View (Back) on an Xbox one, or Tab ends any cutscene, even one the "
-         "game doesn't let you skip. It works from three seconds in. Off leaves it to the game.", LIVE,
+         "Hold Cross (A on an Xbox controller, Space on the keyboard) for three seconds to end any cutscene, even one the "
+         "game doesn't let you skip. Off leaves it to the game.", LIVE,
          [](int) { return g_settings.skip_cutscenes; },
          [](int, int v) { save_flag(&g_settings.skip_cutscenes, "SkipCutscenes", v); });
     flag(TAB_GAME, "Extra checkpoints",
@@ -638,7 +641,7 @@ struct Log : Rml::SystemInterface {
 Log s_log;
 RenderInterface_DX11 *s_render;
 Rml::Context *s_context;
-Rml::ElementDocument *s_doc, *s_ask_doc, *s_hud_doc, *s_note_doc;
+Rml::ElementDocument *s_doc, *s_ask_doc, *s_hud_doc, *s_note_doc, *s_skip_doc, *s_pause_doc;
 int s_state;                        /* 0 not started, 1 up, -1 failed */
 bool s_open, s_rebuild, s_refresh;
 int s_tab, s_sel[TAB_COUNT];
@@ -651,6 +654,11 @@ bool s_moving;                      /* the pointer itself is moving, not the row
 /* The open dropdown: where its cursor is, or -1 with none open. */
 int s_drop = -1;
 bool s_drop_built;
+
+/* "Paused", over a cutscene. Set by the game's thread. */
+volatile LONG s_paused;
+DWORD s_paused_at;
+volatile bool s_pause_held;         /* the press that paused isn't over yet */
 
 /* The quit prompt. */
 enum { ASK_NONE, ASK_QUIT, ASK_SAVING, ASK_FAILED, ASK_LEAVING };
@@ -731,7 +739,7 @@ void select_tab(int tab)
 /* ---- saving and quitting ----------------------------------------------- */
 void input()
 {
-    xbox_InputOverlay(s_open || s_ask);
+    xbox_InputOverlay(s_open || s_ask || s_paused);
 }
 
 void save_now()
@@ -956,6 +964,128 @@ bool note()
     return true;
 }
 
+/* ---- holding a button to skip ------------------------------------------- */
+volatile float s_skip_part;         /* how much of the time has passed; from the game's thread */
+volatile bool s_skip_over;
+volatile LONG s_skip_at;            /* when it was last told, or 0 */
+float s_skip_shown;                 /* the ring, which runs back when let go */
+const float SKIP_FADE = 0.25f, SKIP_LINGER = 1.6f;
+
+/* The button, with a ring around it that fills as it is held. */
+struct Hold : Rml::Element {
+    explicit Hold(const String &tag) : Rml::Element(tag) {}
+
+    /* Part of a ring, clockwise from the top, its edges faded over a pixel. */
+    static void ring(Rml::Mesh &mesh, Rml::Vector2f mid, float in, float out, float part, float opacity, const float (&rgba)[4])
+    {
+        const int steps = 96, n = (int)ceilf(steps * part);
+        const float r[4] = { Rml::Math::Max(in - 0.5f, 0.0f), in + 0.5f, out - 0.5f, out + 0.5f };
+        const int base = (int)mesh.vertices.size();
+        for (int i = 0; i <= n; i++) {
+            const float a = 6.2831853f * Rml::Math::Min((float)i / steps, part);
+            for (int k = 0; k < 4; k++) {
+                const float v = (k == 1 || k == 2 || (k == 0 && in <= 0)) ? rgba[3] * opacity : 0;
+                Rml::Vertex p;
+                p.position = { mid.x + sinf(a) * r[k], mid.y - cosf(a) * r[k] };
+                p.colour = Rml::ColourbPremultiplied((Rml::byte)(rgba[0] * v), (Rml::byte)(rgba[1] * v),
+                                                     (Rml::byte)(rgba[2] * v), (Rml::byte)(255 * v));
+                p.tex_coord = { 0, 0 };
+                mesh.vertices.push_back(p);
+            }
+        }
+        for (int i = 0; i < n; i++)
+            for (int k = 0; k < 3; k++) {
+                const int a = base + i * 4 + k;
+                for (int v : { a, a + 1, a + 4, a + 1, a + 5, a + 4 })
+                    mesh.indices.push_back(v);
+            }
+    }
+
+    void OnRender() override
+    {
+        /* Kept to the end: the program leaves without taking the menu down. */
+        static Rml::CallbackTexture *glyph = new Rml::CallbackTexture;
+        static int size, style;
+        static long layout;
+        static bool sheet;
+        static const float DISC[4] = { 10, 6, 20, 0.72f }, TRACK[4] = { 255, 255, 255, 0.22f }, FILL[4] = { 255, 200, 87, 1 };
+        Rml::RenderManager *rm = GetRenderManager();
+        const Rml::Vector2f at = GetAbsoluteOffset(Rml::BoxArea::Content), box = GetBox().GetSize(Rml::BoxArea::Content);
+        const Rml::Vector2f mid = box * 0.5f;
+        const float r = box.x / 2, opacity = GetComputedValues().opacity();
+        const int want = (int)(box.x * 0.62f + 0.5f);
+        if (!rm || want < 1)
+            return;
+        Rml::Mesh mesh;
+        ring(mesh, mid, 0, r, 1, opacity, DISC);
+        ring(mesh, mid, r * 0.80f, r * 0.94f, 1, opacity, TRACK);
+        if (s_skip_shown > 0)
+            ring(mesh, mid, r * 0.80f, r * 0.94f, s_skip_shown, opacity, FILL);
+        rm->MakeGeometry(std::move(mesh)).Render(at);
+
+        if (!*glyph || want != size || style != prompts_showing() || layout != prompts_remapped() || sheet != (gpu_buttons_sheet() != nullptr)) {
+            size = want;
+            style = prompts_showing();
+            layout = prompts_remapped();
+            sheet = gpu_buttons_sheet() != nullptr;
+            *glyph = rm->MakeCallbackTexture([](const Rml::CallbackTextureInterface &t) {
+                uint32_t *px = prompts_skip_glyph(gpu_buttons_sheet(), size);
+                if (!px)
+                    return false;
+                for (int i = 0; i < size * size; i++) {     /* BGRA to premultiplied RGBA */
+                    const uint32_t p = px[i], a = p >> 24;
+                    px[i] = a << 24 | (p & 255) * a / 255 << 16 | (p >> 8 & 255) * a / 255 << 8 | (p >> 16 & 255) * a / 255;
+                }
+                const bool ok = t.GenerateTexture({ (const Rml::byte *)px, (size_t)size * size * 4 }, { size, size });
+                free(px);
+                return ok;
+            });
+        }
+        Rml::Mesh quad;
+        const Rml::byte o = (Rml::byte)(255 * opacity);
+        Rml::MeshUtilities::GenerateQuad(quad, { 0, 0 }, { (float)size, (float)size }, Rml::ColourbPremultiplied(o, o, o, o), { 0, 0 }, { 1, 1 });
+        rm->MakeGeometry(std::move(quad)).Render((at + mid - Rml::Vector2f(size * 0.5f, size * 0.5f)).Round(), *glyph);
+    }
+};
+Rml::ElementInstancerGeneric<Hold> s_hold;
+
+/* Whether "Skip" is up: from the first press until a moment after the last. */
+bool skipping()
+{
+    static LARGE_INTEGER was;
+    static float quiet = 100, opacity;
+    static LONG seen;
+    static DWORD fresh;
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    const float dt = was.QuadPart ? Rml::Math::Min((float)(now.QuadPart - was.QuadPart) / f.QuadPart, 0.25f) : 0;
+    was = now;
+    if (seen != s_skip_at) {
+        seen = s_skip_at;
+        fresh = GetTickCount();
+        quiet = s_skip_over ? 100.0f : 0.0f;
+    }
+    const bool held = seen && !s_skip_over && GetTickCount() - fresh < 120;
+    if (held)
+        s_skip_shown = Rml::Math::Min(Rml::Math::Max(s_skip_shown + dt * 0.3333f, (float)s_skip_part), 1.0f);
+    else {
+        quiet += dt;
+        if (!s_skip_over)               /* it stays full while it fades */
+            s_skip_shown = Rml::Math::Max(s_skip_shown - dt * 4, 0.0f);
+    }
+    if (held && s_skip_shown > s_skip_part + 0.05f)
+        s_skip_shown = s_skip_part;     /* pressed again before it had run back */
+    opacity = Rml::Math::Clamp(opacity + (quiet < SKIP_LINGER ? dt : -dt) / SKIP_FADE, 0.0f, 1.0f);
+    if (opacity <= 0) {
+        s_skip_shown = 0;
+        return false;
+    }
+    if (s_skip_doc)
+        s_skip_doc->GetElementById("skip")->SetProperty("opacity", CreateString("%.3f", opacity));
+    return true;
+}
+
 /* The numbers four times a second, so that they can be read; the graph draws
  * itself every frame. */
 void hud()
@@ -1046,6 +1176,7 @@ void start(ID3D11Device *dev, int width, int height)
         tabs += CreateString("<tab tab=\"%d\" id=\"t%d\">%s</tab>", i, i, TABS[i]);
     const String head = "<rml><head><style>" + String((const char *)css.data(), css.size()) + "</style></head>";
     Rml::Factory::RegisterElementInstancer("graph", &s_graph);
+    Rml::Factory::RegisterElementInstancer("hold", &s_hold);
     s_hud_doc = s_context->LoadDocumentFromMemory(head + "<body class=\"clear\"><div id=\"hud\"><div id=\"rate\"></div>"
         "<div id=\"times\"></div><div id=\"plot\"><graph></graph><div id=\"scale\"></div></div><div id=\"more\"></div></div></body></rml>");
     s_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"panel\">"
@@ -1054,7 +1185,9 @@ void start(ID3D11Device *dev, int width, int height)
         "<div id=\"foot\"></div><div id=\"drop\"></div></div></body></rml>");
     s_ask_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"ask\"></div></body></rml>");
     s_note_doc = s_context->LoadDocumentFromMemory(head + "<body class=\"clear\"><div id=\"note\"></div></body></rml>");
-    if (!s_doc || !s_ask_doc || !s_hud_doc || !s_note_doc)
+    s_skip_doc = s_context->LoadDocumentFromMemory(head + "<body class=\"clear\"><div id=\"skip\"><span>Skip</span><hold></hold></div></body></rml>");
+    s_pause_doc = s_context->LoadDocumentFromMemory(head + "<body><div id=\"paused\"><h1>Paused</h1><p id=\"go\"></p></div></body></rml>");
+    if (!s_doc || !s_ask_doc || !s_hud_doc || !s_note_doc || !s_skip_doc || !s_pause_doc)
         return;
     for (Rml::ElementDocument *d : { s_doc, s_ask_doc }) {
         d->AddEventListener("click", &s_click);
@@ -1277,12 +1410,32 @@ void act(int what)
     }
 }
 
+void pause_end()
+{
+    InterlockedExchange(&s_paused, 0);
+    input();
+}
+
+/* Whether one of the buttons held has this one's job (controller.ini). */
+bool sony_does(DWORD held, const char *job)
+{
+    DWORD bit = 0;
+    for (int i = 0; i < s_nbuttons; i++)
+        if (!strcmp(sony_button_name(i), job))
+            bit = 1u << i;
+    for (int i = 0; i < s_nbuttons; i++)
+        if ((held >> i & 1) && (sony_map_get(i) & bit))
+            return true;
+    return false;
+}
+
 /* The pad: directions repeat while held, everything else acts once. */
 void poll_pad()
 {
     static WORD last;
     static DWORD next;
     static int held_dir;
+    static bool had_start;
     const WORD chord = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
     WORD b, down;
     SHORT lx, ly;
@@ -1307,6 +1460,14 @@ void poll_pad()
     last = b;
     if (!s_open && !s_ask) {
         held_dir = DO_NONE;
+        if (s_paused) {
+            const bool start = kind == 2 ? sony_does(sony, "Options") : (b & XINPUT_GAMEPAD_START) != 0;
+            if (s_pause_held)
+                s_pause_held = start;
+            else if ((start && !had_start) || (down & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))
+                pause_end();
+            had_start = start;
+        }
         return;
     }
     dir = (b & XINPUT_GAMEPAD_DPAD_UP) || ly > 18000 ? DO_UP
@@ -1335,7 +1496,24 @@ void poll_pad()
 
 int menu_up(void)
 {
-    return s_open || s_ask;
+    return s_open || s_ask || s_paused;
+}
+
+void menu_pause(void)
+{
+    if (s_state < 0 || s_paused)
+        return;
+    s_pause_held = true;
+    s_paused_at = GetTickCount();
+    InterlockedExchange(&s_paused, 1);
+    input();
+}
+
+void menu_skip(float part)
+{
+    s_skip_part = part < 0 ? 0 : part;
+    s_skip_over = part < 0;
+    InterlockedExchange(&s_skip_at, (LONG)((GetTickCount() - 1) | 1));
 }
 
 int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -1349,6 +1527,13 @@ int menu_message(HWND h, UINT m, WPARAM w, LPARAM l)
         else if (!repeat)
             open_menu(!s_open);
         return 1;
+    }
+    if (s_paused && !s_open && !s_ask) {
+        const char *key = mkb_binding_label(MKB_START);
+        const bool on = w == VK_ESCAPE || w == VK_RETURN || w == VK_SPACE || (key && !key[1] && (WPARAM)key[0] == w);
+        if (m == WM_KEYDOWN && on && !repeat && GetTickCount() - s_paused_at > 150)
+            pause_end();
+        return m == WM_KEYDOWN && w != VK_F11 && w != VK_F12;
     }
     if ((!s_open && !s_ask) || (m == WM_KEYDOWN && (w == VK_F11 || w == VK_F12)))
         return 0;
@@ -1429,14 +1614,15 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
     }
     poll_pad();
     follow_save();
-    const bool noted = note();
-    if ((!s_open && !s_ask && !g_settings.overlay && !noted) || s_state < 0 || width < 1 || height < 1)
+    const bool noted = note(), skip = skipping(), paused = s_paused && !s_open && !s_ask;
+    if ((!s_open && !s_ask && !g_settings.overlay && !noted && !skip && !paused) || s_state < 0 || width < 1 || height < 1)
         return;
     if (!s_state) {
         start(dev, width, height);
         if (s_state < 0) {
             fprintf(stderr, "[menu] could not start\n");
             s_ask = ASK_NONE;
+            s_paused = 0;
             open_menu(false);
             return;
         }
@@ -1479,6 +1665,15 @@ void menu_frame(ID3D11Device *dev, ID3D11RenderTargetView *back, int width, int 
     }
     show(s_hud_doc, g_settings.overlay != OVERLAY_OFF);
     show(s_note_doc, noted);
+    show(s_skip_doc, skip && !s_paused);
+    if (paused) {
+        char button[64];
+        static String told;
+        const String t = prompts_pause_button(button, sizeof button) ? String("<b>") + button + "</b> to continue" : String("Press a button to continue");
+        if (t != told)
+            s_pause_doc->GetElementById("go")->SetInnerRML(told = t);
+    }
+    show(s_pause_doc, paused);
     show(s_doc, s_open);
     show(s_ask_doc, s_ask != ASK_NONE);
     if (s_open && s_refresh) {

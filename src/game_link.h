@@ -40,7 +40,7 @@ void game_send(void);
 void game_spyro_update(void);
 void game_respawn(void);
 
-/* A frame of the game in a level: Start pauses there, but not in a scene. */
+/* A frame of the game in a level: Start pauses there, in a scene too. */
 #define GAME_LEVEL_UPDATE    0x00029490u
 void game_level_update(void);
 
